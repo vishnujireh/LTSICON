@@ -90,8 +90,8 @@ function ReviewerLogin({ onLoggedIn }) {
 function PortalHeader({ onLoggedOut }) {
   const reviewer = getReviewer();
   return (
-    <header className="sticky top-0 z-30 border-b border-[#E7D9BB] bg-[#6E1A2B] px-4 py-3 text-[#FBF1DD] sm:px-6">
-      <div className="mx-auto flex max-w-5xl items-center justify-between gap-3">
+    <header className="sticky top-0 z-30 border-b border-[#E7D9BB] bg-[#6E1A2B] px-4 py-3 text-[#FBF1DD] sm:px-5 sm:py-4 lg:px-10">
+      <div className="mx-auto flex max-w-7xl items-center justify-between gap-3">
         <div className="min-w-0">
           <h1 className="font-serif text-base font-bold sm:text-lg">LTSICON 2026 — Reviewer</h1>
           <p className="truncate text-xs opacity-80">{reviewer?.name} · {reviewer?.email}</p>
@@ -131,7 +131,7 @@ function ReviewerDashboard({ onOpen, onLoggedOut }) {
   return (
     <div className="min-h-screen bg-[#F4ECD9] pb-16">
       <PortalHeader onLoggedOut={onLoggedOut} />
-      <main className="mx-auto max-w-5xl px-4 pt-6 sm:px-6">
+      <main className="mx-auto max-w-7xl px-4 pt-6 sm:px-5 sm:pt-8 lg:px-10">
         <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
           <Card label="Assigned" value={counts?.total ?? "—"} />
           <Card label="Pending" value={counts?.pending ?? "—"} />
@@ -163,7 +163,7 @@ function ReviewerDashboard({ onOpen, onLoggedOut }) {
                     <td className="px-4 py-3">{r.track || "—"}</td>
                     <td className="px-4 py-3"><StatusBadge status={r.review_status} /></td>
                     <td className="px-4 py-3">
-                      <button onClick={() => onOpen(r.id)} className="text-xs font-semibold text-[#6E1A2B] underline">
+                      <button onClick={() => onOpen(r.id)} className="cursor-pointer text-xs font-semibold text-[#6E1A2B] underline">
                         {r.review_status === "pending" ? "Review" : "View"}
                       </button>
                     </td>
@@ -195,6 +195,7 @@ function ReviewScreen({ abstractId, onBack, onLoggedOut }) {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
   const [done, setDone] = useState(false);
+  const [confirmState, setConfirmState] = useState(null); // { title, message, confirmLabel, onConfirm }
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -222,7 +223,14 @@ function ReviewScreen({ abstractId, onBack, onLoggedOut }) {
   const total = criteria.reduce((sum, c) => sum + (Number(scores[c.id]) || 0), 0);
   const maxTotal = criteria.reduce((sum, c) => sum + Number(c.max_score), 0);
 
-  const submitEval = async () => {
+  const doSubmitEval = async () => {
+    setBusy(true);
+    const res = await reviewerApi.submitReview(abstractId, { scores, comments, recommended_category: category });
+    setBusy(false);
+    if (res.ok) { setDone(true); load(); } else setErr((res.errors && res.errors[0]) || "Could not submit.");
+  };
+
+  const submitEval = () => {
     setErr("");
     for (const c of criteria) {
       const v = Number(scores[c.id]);
@@ -230,60 +238,107 @@ function ReviewScreen({ abstractId, onBack, onLoggedOut }) {
         setErr(`Enter a valid score for "${c.name}" (0–${c.max_score}).`); return;
       }
     }
-    if (!window.confirm("Submit this evaluation? It can't be changed afterwards.")) return;
-    setBusy(true);
-    const res = await reviewerApi.submitReview(abstractId, { scores, comments, recommended_category: category });
-    setBusy(false);
-    if (res.ok) { setDone(true); load(); } else setErr((res.errors && res.errors[0]) || "Could not submit.");
+    setConfirmState({
+      title: "Submit evaluation",
+      message: "Submit this evaluation? It can't be changed afterwards.",
+      confirmLabel: "Submit",
+      onConfirm: doSubmitEval,
+    });
   };
 
-  const submitCoi = async () => {
-    setErr("");
-    if (!coiReason.trim()) { setErr("Please enter a reason."); return; }
-    if (!window.confirm("Decline this abstract for conflict of interest?")) return;
+  const doSubmitCoi = async () => {
     setBusy(true);
     const res = await reviewerApi.submitReview(abstractId, { coi: true, coi_reason: coiReason });
     setBusy(false);
     if (res.ok) { setDone(true); load(); } else setErr((res.errors && res.errors[0]) || "Could not submit.");
   };
 
+  const submitCoi = () => {
+    setErr("");
+    if (!coiReason.trim()) { setErr("Please enter a reason."); return; }
+    setConfirmState({
+      title: "Conflict of interest",
+      message: "Decline this abstract for conflict of interest? This can't be changed afterwards.",
+      confirmLabel: "Decline",
+      onConfirm: doSubmitCoi,
+    });
+  };
+
   return (
     <div className="min-h-screen bg-[#F4ECD9] pb-16">
       <PortalHeader onLoggedOut={onLoggedOut} />
-      <main className="mx-auto max-w-5xl px-4 pt-6 sm:px-6">
-        <button onClick={onBack} className="mb-4 inline-flex items-center gap-1 rounded-full border border-[#E7D9BB] bg-white px-4 py-2 text-sm font-semibold text-[#6E1A2B] hover:bg-[#F4ECD9]">← Back to my abstracts</button>
+      <main className="mx-auto max-w-7xl px-4 pt-6 sm:px-5 sm:pt-8 lg:px-10">
+        <div className="mb-4 flex justify-end">
+          <button onClick={onBack} className="inline-flex items-center gap-1 rounded-full border border-[#E7D9BB] bg-white px-4 py-2 text-sm font-semibold text-[#6E1A2B] hover:bg-[#F4ECD9] cursor-pointer">← Back</button>
+        </div>
 
         {loading ? (
           <p className="text-[#6E5C54]">Loading…</p>
         ) : !abstract ? (
           <p className="rounded-xl bg-red-50 px-4 py-3 text-red-700">This abstract is not available to you.</p>
         ) : (
-          <div className="grid gap-6 lg:grid-cols-[1fr_1fr]">
+          <div className="grid gap-6 lg:grid-cols-[1.8fr_1fr] lg:items-start">
             {/* Read-only abstract */}
-            <div className="rounded-2xl border border-[#E7D9BB] bg-white p-5">
-              <div className="mb-3 flex items-center gap-2">
-                <span className="rounded-md bg-[#6E1A2B] px-2 py-0.5 font-mono text-xs font-semibold text-[#FBF1DD]">{abstract.abstract_no || `#${abstract.id}`}</span>
-                <StatusBadge status={review?.status || "pending"} />
+            <div className="overflow-hidden rounded-2xl border border-[#E7D9BB] bg-white shadow-[0_14px_40px_-28px_rgba(110,26,43,0.4)]">
+              {/* Header band */}
+              <div className="bg-gradient-to-r from-[#6E1A2B] to-[#8A2338] px-5 py-4 text-[#FBF1DD]">
+                <div className="mb-2 flex items-center justify-between gap-2">
+                  <span className="rounded-md bg-white/15 px-2 py-0.5 font-mono text-xs font-semibold">{abstract.abstract_no || `#${abstract.id}`}</span>
+                  <StatusBadge status={review?.status || "pending"} />
+                </div>
+                <h2 className="font-serif text-xl font-bold leading-snug">{abstract.title}</h2>
+                <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-[#F3E7C6]">
+                  <span>{abstract.presentation_type}</span>
+                  {abstract.track ? <span>· {abstract.track}</span> : null}
+                </div>
               </div>
-              <h2 className="font-serif text-lg font-bold text-[#6E1A2B]">{abstract.title}</h2>
-              <dl className="mt-3 space-y-2 text-sm">
-                <Row label="Presenter" value={`${abstract.first_name} ${abstract.last_name}`} />
-                <Row label="Co-authors" value={abstract.co_authors} />
-                <Row label="Affiliation" value={abstract.institution} />
-                <Row label="Presentation Category" value={abstract.presentation_type} />
-                <Row label="Track / Theme" value={abstract.track} />
-                <Row label="Keywords" value={abstract.keywords} />
-              </dl>
+
+              {/* Meta grid */}
+              <div className="grid grid-cols-1 gap-x-6 gap-y-4 px-5 py-5 sm:grid-cols-2">
+                <Meta label="Presenter" value={`${abstract.first_name || ""} ${abstract.last_name || ""}`.trim()} />
+                <Meta label="Corresponding Author" value={abstract.corresponding_author} />
+                <Meta label="Department" value={abstract.department} />
+                <Meta label="Affiliation / Institution" value={abstract.institution} />
+                <Meta label="Co-authors" value={abstract.co_authors} full />
+              </div>
+
+              {/* Keywords as chips */}
+              {abstract.keywords ? (
+                <div className="border-t border-[#F0E7D3] px-5 py-4">
+                  <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-[#8A6A12]">Keywords</p>
+                  <div className="flex flex-wrap gap-2">
+                    {String(abstract.keywords).split(",").map((k) => k.trim()).filter(Boolean).map((k, i) => (
+                      <span key={i} className="rounded-full border border-[#E7D9BB] bg-[#FBF5E9] px-3 py-1 text-xs font-medium text-[#6E1A2B]">{k}</span>
+                    ))}
+                  </div>
+                </div>
+              ) : null}
+
+              {/* Abstract body */}
               {abstract.abstract_body ? (
-                <div className="mt-3 border-t border-[#F0E7D3] pt-3">
-                  <p className="text-xs font-semibold uppercase tracking-wide text-[#8A6A12]">Abstract</p>
-                  <p className="mt-1 whitespace-pre-wrap text-sm text-[#33242A]">{abstract.abstract_body}</p>
+                <div className="border-t border-[#F0E7D3] px-5 py-4">
+                  <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-[#8A6A12]">Abstract</p>
+                  <div className="rounded-xl bg-[#FBF7EC] p-4 text-sm leading-relaxed whitespace-pre-wrap text-[#33242A]">{abstract.abstract_body}</div>
+                </div>
+              ) : null}
+
+              {/* Attachment */}
+              {abstract.file_name ? (
+                <div className="border-t border-[#F0E7D3] px-5 py-4">
+                  <a
+                    href={`/api/abstracts/file/${encodeURIComponent(abstract.file_path || abstract.file_name)}`}
+                    target="_blank" rel="noreferrer"
+                    className="cursor-pointer inline-flex items-center gap-2 rounded-lg border border-[#6E1A2B] px-4 py-2 text-sm font-semibold text-[#6E1A2B] hover:bg-[#6E1A2B] hover:text-[#FBF1DD]"
+                  >
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" className="h-4 w-4"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" /><path d="m7 10 5 5 5-5" /><path d="M12 15V3" /></svg>
+                    {abstract.file_name}
+                  </a>
                 </div>
               ) : null}
             </div>
 
             {/* Evaluation */}
-            <div className="rounded-2xl border border-[#E7D9BB] bg-white p-5">
+            <div className="rounded-2xl border border-[#E7D9BB] bg-white p-5 lg:sticky lg:top-24 lg:self-start">
               {locked || done ? (
                 <div className="text-center">
                   <div className="mx-auto mb-3 grid h-14 w-14 place-items-center rounded-full bg-[#EAF6EC] text-[#1f7a3d]">✓</div>
@@ -298,8 +353,8 @@ function ReviewScreen({ abstractId, onBack, onLoggedOut }) {
               ) : (
                 <>
                   <div className="mb-4 flex gap-2">
-                    <button onClick={() => setTab("evaluation")} className={`flex-1 rounded-full px-4 py-2 text-sm font-semibold ${tab === "evaluation" ? "bg-[#6E1A2B] text-[#FBF1DD]" : "border border-[#E7D9BB] text-[#6E1A2B]"}`}>Evaluation</button>
-                    <button onClick={() => setTab("coi")} className={`flex-1 rounded-full px-4 py-2 text-sm font-semibold ${tab === "coi" ? "bg-[#6E1A2B] text-[#FBF1DD]" : "border border-[#E7D9BB] text-[#6E1A2B]"}`}>Conflict of Interest</button>
+                    <button onClick={() => setTab("evaluation")} className={`flex-1 rounded-full px-4 py-2 text-sm font-semibold  cursor-pointer ${tab === "evaluation" ? "bg-[#6E1A2B] text-[#FBF1DD]" : "border border-[#E7D9BB] text-[#6E1A2B]"}`}>Evaluation</button>
+                    <button onClick={() => setTab("coi")} className={`flex-1 rounded-full px-4 py-2 text-sm font-semibold cursor-pointer ${tab === "coi" ? "bg-[#6E1A2B] text-[#FBF1DD]" : "border border-[#E7D9BB] text-[#6E1A2B]"}`}>Conflict of Interest</button>
                   </div>
 
                   {err ? <p className="mb-3 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">{err}</p> : null}
@@ -329,7 +384,7 @@ function ReviewScreen({ abstractId, onBack, onLoggedOut }) {
                         <label className="mb-1 block text-sm font-semibold text-[#6E1A2B]">Comment</label>
                         <textarea rows={4} value={comments} onChange={(e) => setComments(e.target.value)} placeholder="Write your comment" className="w-full rounded-lg border border-[#E7D9BB] px-3 py-2 text-sm focus:border-[#6E1A2B] focus:outline-none" />
                       </div>
-                      <button onClick={submitEval} disabled={busy} className="rounded-lg bg-[#1f7a3d] px-6 py-2.5 text-sm font-semibold text-white hover:bg-[#186131] disabled:opacity-60">
+                      <button onClick={submitEval} disabled={busy} className=" cursor-pointer rounded-lg bg-[#6E1A2B] px-6 py-2.5 text-sm font-semibold text-[#FBF1DD] transition hover:bg-[#4A1220] disabled:opacity-60">
                         {busy ? "Submitting…" : "Submit"}
                       </button>
                     </div>
@@ -337,7 +392,7 @@ function ReviewScreen({ abstractId, onBack, onLoggedOut }) {
                     <div className="space-y-3">
                       <label className="block text-sm font-semibold text-[#6E1A2B]">Reason (Required)</label>
                       <textarea rows={6} value={coiReason} onChange={(e) => setCoiReason(e.target.value)} placeholder="Write your reason here…" className="w-full rounded-lg border border-[#E7D9BB] px-3 py-2 text-sm focus:border-[#6E1A2B] focus:outline-none" />
-                      <button onClick={submitCoi} disabled={busy} className="rounded-lg bg-[#1f7a3d] px-6 py-2.5 text-sm font-semibold text-white hover:bg-[#186131] disabled:opacity-60">
+                      <button onClick={submitCoi} disabled={busy} className=" cursor-pointer rounded-lg bg-[#6E1A2B] px-6 py-2.5 text-sm font-semibold text-[#FBF1DD] transition hover:bg-[#4A1220] disabled:opacity-60">
                         {busy ? "Submitting…" : "Submit"}
                       </button>
                     </div>
@@ -348,6 +403,55 @@ function ReviewScreen({ abstractId, onBack, onLoggedOut }) {
           </div>
         )}
       </main>
+
+      {confirmState ? (
+        <ConfirmModal
+          title={confirmState.title}
+          message={confirmState.message}
+          confirmLabel={confirmState.confirmLabel}
+          busy={busy}
+          onCancel={() => setConfirmState(null)}
+          onConfirm={async () => { const fn = confirmState.onConfirm; setConfirmState(null); await fn(); }}
+        />
+      ) : null}
+    </div>
+  );
+}
+
+// Themed confirmation dialog (replaces window.confirm) matching the site.
+function ConfirmModal({ title, message, confirmLabel = "Confirm", busy, onCancel, onConfirm }) {
+  useEffect(() => {
+    const onKey = (e) => { if (e.key === "Escape") onCancel(); };
+    document.addEventListener("keydown", onKey);
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => { document.removeEventListener("keydown", onKey); document.body.style.overflow = prev; };
+  }, [onCancel]);
+
+  return (
+    <div
+      className="fixed inset-0 z-[100] flex items-center justify-center bg-black/50 p-4 backdrop-blur-sm"
+      role="dialog" aria-modal="true"
+      onMouseDown={(e) => { if (e.target === e.currentTarget) onCancel(); }}
+    >
+      <div className="w-full max-w-md overflow-hidden rounded-2xl bg-[#FBF5E9] shadow-2xl">
+        <div className="bg-[#6E1A2B] px-5 py-4 text-center">
+          <h3 className="font-serif text-lg font-semibold text-[#FBF1DD]">{title}</h3>
+        </div>
+        <div className="px-5 py-5">
+          <p className="text-center text-sm text-[#33242A]">{message}</p>
+          <div className="mt-6 flex justify-center gap-3">
+            <button type="button" onClick={onCancel} disabled={busy}
+              className="cursor-pointer rounded-full border border-[#E7D9BB] bg-white px-6 py-2.5 text-sm font-semibold text-[#6E1A2B] transition hover:bg-[#F3E7C6] disabled:opacity-50">
+              Cancel
+            </button>
+            <button type="button" onClick={onConfirm} disabled={busy}
+              className="cursor-pointer rounded-full bg-[#6E1A2B] px-6 py-2.5 text-sm font-semibold text-[#FBF1DD] transition hover:-translate-y-0.5 hover:bg-[#4A1220] disabled:opacity-60">
+              {busy ? "Submitting…" : confirmLabel}
+            </button>
+          </div>
+        </div>
+      </div>
     </div>
   );
 }
@@ -358,6 +462,17 @@ function Row({ label, value }) {
     <div className="flex gap-2">
       <dt className="w-36 shrink-0 text-xs font-semibold uppercase tracking-wide text-[#8A6A12]">{label}</dt>
       <dd className="text-[#33242A]">{value}</dd>
+    </div>
+  );
+}
+
+// Label-over-value cell for the abstract meta grid.
+function Meta({ label, value, full }) {
+  if (!value) return null;
+  return (
+    <div className={full ? "sm:col-span-2" : ""}>
+      <p className="text-xs font-semibold uppercase tracking-wide text-[#8A6A12]">{label}</p>
+      <p className="mt-0.5 text-sm text-[#33242A]">{value}</p>
     </div>
   );
 }

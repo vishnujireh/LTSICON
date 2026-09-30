@@ -13,6 +13,7 @@ const TRACKS = [
   "Transplant Oncology",
   "Nursing & Coordination",
   "Translational/Basic Science",
+  "Diagnostic/Transplant Radiology",
 ];
 const DECLARATIONS = [
   "Abstract is original, unpublished and not under review elsewhere.",
@@ -118,16 +119,17 @@ function PresentationCategories() {
 const Req = () => <span className="text-[#B58A1E]"> *</span>;
 
 const EMPTY_FORM = {
-  firstName: "", lastName: "", email: "", mobile: "", institution: "",
-  coAuthors: "", membershipId: "", presentationType: PRESENTATION_TYPES[0],
+  firstName: "", lastName: "", email: "", mobile: "", institution: "", department: "",
+  coAuthors: "", correspondingAuthor: "", membershipId: "", presentationType: PRESENTATION_TYPES[0],
   track: TRACKS[0], title: "", abstractBody: "", keywords: "",
 };
 
 const REQUIRED_FIELDS = [
   ["firstName", "First name"], ["lastName", "Last name"], ["email", "Email"],
   ["mobile", "Mobile"], ["institution", "Institution / Affiliation"],
+  ["department", "Department"], ["correspondingAuthor", "Corresponding author name"],
   ["presentationType", "Presentation type"], ["track", "Track / Theme"],
-  ["title", "Abstract title"],
+  ["title", "Abstract title"], ["keywords", "Keywords"],
 ];
 
 function SubmissionForm() {
@@ -235,12 +237,22 @@ function SubmissionForm() {
           />
           <FieldError name="mobile" />
         </label>
-        <label data-field="institution" className="md:col-span-2 flex flex-col gap-2 text-sm font-semibold text-[#1D1D1F]">
+        <label data-field="institution" className="flex flex-col gap-2 text-sm font-semibold text-[#1D1D1F]">
           <span>Institution / Affiliation<Req /></span>
           <input value={form.institution} onChange={set("institution")} type="text" placeholder="Institution / Affiliation" className={inputCls("institution")} />
           <FieldError name="institution" />
         </label>
-        <label className="md:col-span-2 flex flex-col gap-2 text-sm font-semibold text-[#1D1D1F]">
+        <label data-field="department" className="flex flex-col gap-2 text-sm font-semibold text-[#1D1D1F]">
+          <span>Department<Req /></span>
+          <input value={form.department} onChange={set("department")} type="text" placeholder="e.g. Pathology" className={inputCls("department")} />
+          <FieldError name="department" />
+        </label>
+        <label data-field="correspondingAuthor" className="flex flex-col gap-2 text-sm font-semibold text-[#1D1D1F]">
+          <span>Corresponding author name<Req /></span>
+          <input value={form.correspondingAuthor} onChange={set("correspondingAuthor")} type="text" placeholder="Corresponding author's full name" className={inputCls("correspondingAuthor")} />
+          <FieldError name="correspondingAuthor" />
+        </label>
+        <label className="flex flex-col gap-2 text-sm font-semibold text-[#1D1D1F]">
           <span>Co-authors</span>
           <input value={form.coAuthors} onChange={set("coAuthors")} type="text" placeholder="Comma-separated list" className="rounded-[12px] border border-[#D2D2D7] bg-white px-4 py-3 text-base text-[#6E5C54] sm:text-sm" />
         </label>
@@ -251,7 +263,7 @@ function SubmissionForm() {
       </div>
 
       <h4 className="mt-8 font-serif text-lg font-semibold text-[#6E1A2B]">Abstract Details</h4>
-      <div className="mt-4 grid gap-4 md:grid-cols-2">
+      <div className="mt-4 grid gap-4 md:grid-cols-2 grid-cols-1">
         <label data-field="presentationType" className="flex flex-col gap-2 text-sm font-semibold text-[#1D1D1F]">
           <span>Presentation type<Req /></span>
           <select value={form.presentationType} onChange={set("presentationType")} className={inputCls("presentationType")}>
@@ -275,14 +287,16 @@ function SubmissionForm() {
           <span>Abstract body</span>
           <textarea value={form.abstractBody} onChange={set("abstractBody")} placeholder="Background, Methods, Results, Conclusion (max 250 words)" className="min-h-[140px] rounded-[12px] border border-[#D2D2D7] bg-white px-4 py-3 text-base text-[#6E5C54] sm:text-sm" />
         </label>
-        <label className="flex flex-col gap-2 text-sm font-semibold text-[#1D1D1F]">
-          <span>Keywords</span>
-          <input value={form.keywords} onChange={set("keywords")} type="text" placeholder="Comma-separated keywords" className="rounded-[12px] border border-[#D2D2D7] bg-white px-4 py-3 text-base text-[#6E5C54] sm:text-sm" />
+        <label data-field="keywords" className="flex flex-col gap-2 text-sm font-semibold text-[#1D1D1F]">
+          <span>Keywords<Req /></span>
+          <input value={form.keywords} onChange={set("keywords")} type="text" placeholder="Comma-separated keywords" className={inputCls("keywords")} />
+          <FieldError name="keywords" />
         </label>
         <label className="flex flex-col gap-2 text-sm font-semibold text-[#1D1D1F]">
           <span>Optional upload</span>
           <input onChange={(e) => setFile(e.target.files?.[0] || null)} type="file" className="rounded-[12px] border border-[#D2D2D7] bg-white px-4 py-1.5 text-base text-[#6E5C54] file:mr-3 file:rounded-md file:border-0 file:bg-[#6E1A2B] file:px-3 file:py-1.5 file:text-white sm:text-sm" />
         </label>
+
       </div>
 
       <h4 className="mt-8 font-serif text-lg font-semibold text-[#6E1A2B]">Declarations</h4>
@@ -298,6 +312,13 @@ function SubmissionForm() {
           </label>
         ))}
       </div>
+
+      {status === "submitting" && file ? (
+        <div className="mt-6 flex items-center gap-3 rounded-xl bg-[#FBF5E9] px-4 py-3 text-sm text-[#6E1A2B]">
+          <span className="inline-block h-4 w-4 shrink-0 animate-spin rounded-full border-2 border-[#6E1A2B] border-t-transparent" />
+          Uploading your file to secure storage… please keep this page open until it finishes.
+        </div>
+      ) : null}
 
       {message && (
         <p className={`mt-6 rounded-xl px-4 py-3 text-sm font-medium ${status === "success" ? "bg-[#EAF6EC] text-[#1f7a3d]" : "bg-[#FBEBEB] text-[#B3261E]"}`}>

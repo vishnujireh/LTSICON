@@ -14,7 +14,11 @@ import {
   downloadRegistrationInvoice,
   downloadPaymentInvoice,
   exportReviewsCsv,
+  exportLiverTransplantCsv,
+  downloadLiverTransplantInvoice,
 } from "../lib/adminApi.js";
+import PhoneField from "./PhoneField.jsx";
+import { MCI_STATES } from "../lib/mciStates.js";
 
 // ── Small UI helpers ──────────────────────────────────
 // Date only (no time), e.g. "2026-09-22".
@@ -37,6 +41,7 @@ function StatusPill({ status }) {
     paid: "bg-green-100 text-green-800",
     pending: "bg-amber-100 text-amber-800",
     failed: "bg-red-100 text-red-800",
+    cancelled: "bg-slate-200 text-slate-700",
     sent: "bg-green-100 text-green-800",
     skipped: "bg-slate-100 text-slate-700",
   };
@@ -206,7 +211,8 @@ export default function AdminDashboard() {
       <main className="mx-auto max-w-7xl px-4 pt-6 sm:px-5 sm:pt-8 lg:px-10">
         {/* Tabs */}
         <div className="flex gap-2 border-b border-[#E7D9BB]">
-          {[["registrations", "Registrations"], ["abstracts", "Abstracts"], ["reviewers", "Reviewers"]].map(([k, label]) => (
+          {/*  */}
+          {[["registrations", "Registrations"], ["abstracts", "Abstracts"], ["reviewers", "Reviewers"], ["liver", "Liver Transplant"], ].map(([k, label]) => (
             <button
               key={k}
               onClick={() => setTab(k)}
@@ -223,6 +229,8 @@ export default function AdminDashboard() {
           <RegistrationsTab summary={summary} dupEmails={dupes.registrations.emails} />
         ) : tab === "abstracts" ? (
           <AbstractsTab summary={summary} dupTitles={dupes.abstracts.titles} />
+        ) : tab === "liver" ? (
+          <LiverTransplantTab />
         ) : (
           <ReviewersTab />
         )}
@@ -240,6 +248,7 @@ function RegistrationsTab({ summary, dupEmails }) {
   const [editing, setEditing] = useState(null);
   const [resendId, setResendId] = useState(null);
   const [toast, setToast] = useState(null); // { ok, text }
+  const [confirmDelete, setConfirmDelete] = useState(null); // row pending deletion
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -267,9 +276,9 @@ function RegistrationsTab({ summary, dupEmails }) {
     setTimeout(() => setToast(null), 5000);
   };
 
-  const remove = async (row) => {
+  const doRemove = async (row) => {
     const label = row.order_no || row.reference || `#${row.id}`;
-    if (!window.confirm(`Delete registration ${label} (${row.name})? This permanently removes it and cannot be undone.`)) return;
+    setConfirmDelete(null);
     const res = await adminApi.deleteRegistration(row.id);
     if (res.ok) {
       setToast({ ok: true, text: `Registration ${label} deleted.` });
@@ -279,6 +288,7 @@ function RegistrationsTab({ summary, dupEmails }) {
     }
     setTimeout(() => setToast(null), 5000);
   };
+  const remove = (row) => setConfirmDelete(row);
 
   const isDupe = (email) => dupEmails.includes(String(email || "").toLowerCase());
   const pages = Math.max(1, Math.ceil(data.total / filters.pageSize));
@@ -290,7 +300,13 @@ function RegistrationsTab({ summary, dupEmails }) {
 
   // Registration detail opens as its own full page (not a slide-over).
   if (detail) {
-    return <RegistrationDetail registration={detail} onBack={() => setDetail(null)} />;
+    return (
+      <RegistrationDetail
+        registration={detail}
+        onBack={() => setDetail(null)}
+        onChanged={() => { setDetail(null); load(); }}
+      />
+    );
   }
   // Edit opens as its own full page with the existing values.
   if (editing) {
@@ -389,17 +405,57 @@ function RegistrationsTab({ summary, dupEmails }) {
       </div>
 
       <Pager page={filters.page} pages={pages} total={data.total} onPage={(p) => setFilters((f) => ({ ...f, page: p }))} />
+
+      {confirmDelete ? (
+        <AdminDialog
+          title="Delete registration"
+          message={`Delete registration ${confirmDelete.order_no || confirmDelete.reference || `#${confirmDelete.id}`} (${confirmDelete.name})?\n\nThis permanently removes it and cannot be undone.`}
+          confirmLabel="Delete"
+          tone="danger"
+          onConfirm={() => doRemove(confirmDelete)}
+          onClose={() => setConfirmDelete(null)}
+        />
+      ) : null}
     </div>
   );
 }
 
 // ── Registration detail — full page (back button on the right) ──
-function RegistrationDetail({ registration: r, onBack }) {
+function RegistrationDetail({ registration: r, onBack, onChanged }) {
   const cur = r.currency;
+  const [busy, setBusy] = useState(false);
+  const [showPay, setShowPay] = useState(false);
+  const [info, setInfo] = useState(null); // { title, message, reload }
+
+  const doMarkPaid = async (pid) => {
+    setShowPay(false);
+    setBusy(true);
+    const res = await adminApi.markRegistrationPaid(r.id, { paymentId: (pid || "").trim() });
+    setBusy(false);
+    if (res.ok) {
+      setInfo({
+        title: "Marked paid",
+        message: res.already ? "This registration was already paid." : "Marked paid. Confirmation email sent.",
+        reload: true,
+      });
+    } else {
+      setInfo({ title: "Could not mark paid", message: (res.errors && res.errors[0]) || "Could not mark paid." });
+    }
+  };
+
   return (
     <div className="mt-6">
       {/* Header: back on the right. Invoices are downloaded per payment below. */}
       <div className="mb-4 flex items-center justify-end gap-2">
+        {r.payment_status !== "paid" && (
+          <button
+            onClick={() => setShowPay(true)}
+            disabled={busy}
+            className="inline-flex items-center gap-1 rounded-full border border-[#1f7a3d] bg-white px-4 py-2 text-sm font-semibold text-[#1f7a3d] hover:bg-[#1f7a3d] hover:text-white disabled:opacity-60 cursor-pointer"
+          >
+            {busy ? "Reconciling…" : "✓ Mark paid"}
+          </button>
+        )}
         <button
           onClick={onBack}
           className="inline-flex items-center gap-1 rounded-full border border-[#E7D9BB] bg-white px-4 py-2 text-sm font-semibold text-[#6E1A2B] hover:bg-[#F4ECD9] cursor-pointer"
@@ -420,6 +476,7 @@ function RegistrationDetail({ registration: r, onBack }) {
           <Field label="Email" value={r.email} />
           <Field label="Phone" value={r.phone} />
           <Field label="Designation" value={r.designation} />
+          <Field label="Department" value={r.department} />
           <Field label="Institution" value={r.institution} />
           <Field label="Address" value={r.address} />
           <Field label="MCI Number" value={r.mci_number} />
@@ -453,17 +510,29 @@ function RegistrationDetail({ registration: r, onBack }) {
           </div>
         </div> */}
 
-        {/* Individual payments: the original + any merged workshop add-ons.
-            Each row shows Price (pre-GST) + GST + Total; last row is the total. */}
-        {(() => {
+        {/* Payment breakdown — only for paid registrations. Pending/failed have
+            no completed payment, so there is no price/GST/total to show. */}
+        {r.payment_status !== "paid" ? (
+          <p className="mt-4 rounded-xl border border-[#E7D9BB] bg-[#FBF7EC] px-4 py-3 text-sm text-[#6E5C54]">
+            No payment breakdown — this registration is <b className="text-[#6E1A2B]">{r.payment_status}</b> (payment not completed).
+          </p>
+        ) : (() => {
           const addons = addonPayments(r);
           const addonSub = addons.reduce((s, p) => s + Number(p.subtotal || 0), 0);
           const addonGst = addons.reduce((s, p) => s + Number(p.gst || 0), 0);
           const addonTot = addons.reduce((s, p) => s + Number(p.total || 0), 0);
           // Base (original) payment = combined figures minus the add-ons.
-          const baseSub = Number(r.subtotal || 0) - addonSub;
-          const baseGst = Number(r.gst_amount || 0) - addonGst;
+          let baseSub = Number(r.subtotal || 0) - addonSub;
+          let baseGst = Number(r.gst_amount || 0) - addonGst;
           const baseTot = Number(r.total_amount || 0) - addonTot;
+          // Pending rows store only the (GST-inclusive) total, not the split —
+          // derive Price/GST from the total (18%) so the row reconciles.
+          if (baseSub <= 0 && baseTot > 0) {
+            baseSub = Math.round((baseTot / 1.18) * 100) / 100;
+            baseGst = Math.round((baseTot - baseSub) * 100) / 100;
+          }
+          const totalSub = Number(r.subtotal) > 0 ? Number(r.subtotal) : baseSub + addonSub;
+          const totalGst = Number(r.gst_amount) > 0 ? Number(r.gst_amount) : baseGst + addonGst;
           return (
             <div className="mt-4 overflow-x-auto">
               <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-[#8A6A12]">Payment breakdown (all payments)</p>
@@ -483,7 +552,7 @@ function RegistrationDetail({ registration: r, onBack }) {
                   <tbody>
                     <tr className="border-t border-[#F0E7D3]">
                       <td className="px-3 py-2 text-xs text-[#6E5C54]">{fmtDate(r.created_at)}</td>
-                      <td className="px-3 py-2">Conference Registration</td>
+                      <td className="px-3 py-2">{baseForText(r, addons)}</td>
                       <td className="px-3 py-2">{money(baseSub, cur)}</td>
                       <td className="px-3 py-2">{money(baseGst, cur)}</td>
                       <td className="px-3 py-2">{money(baseTot, cur)}</td>
@@ -514,8 +583,8 @@ function RegistrationDetail({ registration: r, onBack }) {
                     ))}
                     <tr className="border-t-2 border-[#C9A227]/50 bg-[#F5F0E3] font-semibold text-[#6E1A2B]">
                       <td className="px-3 py-2" colSpan={2}>Total</td>
-                      <td className="px-3 py-2">{money(r.subtotal, cur)}</td>
-                      <td className="px-3 py-2">{money(r.gst_amount, cur)}</td>
+                      <td className="px-3 py-2">{money(totalSub, cur)}</td>
+                      <td className="px-3 py-2">{money(totalGst, cur)}</td>
                       <td className="px-3 py-2">{money(r.total_amount, cur)}</td>
                       <td className="px-3 py-2" colSpan={2} />
                     </tr>
@@ -526,6 +595,26 @@ function RegistrationDetail({ registration: r, onBack }) {
           );
         })()}
       </div>
+
+      {showPay ? (
+        <AdminDialog
+          title="Mark registration as paid"
+          message={`Reconcile ${r.order_no || r.reference || `#${r.id}`} (${r.name}) to PAID.\n\nFirst verify the real payment in the Razorpay dashboard, then paste its Payment ID (pay_…) below. This emails the delegate their confirmation + invoice and removes duplicate pending rows. It can't be undone.`}
+          input
+          placeholder="pay_…"
+          confirmLabel="Mark as paid"
+          onConfirm={doMarkPaid}
+          onClose={() => setShowPay(false)}
+        />
+      ) : null}
+
+      {info ? (
+        <AdminDialog
+          title={info.title}
+          message={info.message}
+          onClose={() => { const reload = info.reload; setInfo(null); if (reload && onChanged) onChanged(); }}
+        />
+      ) : null}
     </div>
   );
 }
@@ -537,6 +626,7 @@ function RegistrationEdit({ registration, onBack, onSaved }) {
     email: registration.email || "",
     phone: registration.phone || "",
     designation: registration.designation || "",
+    department: registration.department || "",
     institution: registration.institution || "",
     address: registration.address || "",
     mciNumber: registration.mci_number || "",
@@ -551,11 +641,16 @@ function RegistrationEdit({ registration, onBack, onSaved }) {
   const CATEGORIES = ["", "LTSI Member", "Non-Member", "Fellow / PG Student", "Nurse / Coordinator", "International Delegate"];
   const inputCls = "w-full rounded-lg border border-[#E7D9BB] bg-white px-3 py-2 text-sm focus:border-[#6E1A2B] focus:outline-none";
   const labelCls = "mb-1 block text-xs font-semibold text-[#6E1A2B]";
+  
 
   const save = async () => {
     setMsg(null);
     if (!form.name.trim() || !form.email.trim()) {
       setMsg({ ok: false, text: "Name and email are required." });
+      return;
+    }
+    if (!form.phone.trim() || !form.department.trim() || !form.mciNumber.trim()) {
+      setMsg({ ok: false, text: "Phone, Department and MCI / NMC number are required." });
       return;
     }
     setBusy(true);
@@ -589,9 +684,13 @@ function RegistrationEdit({ registration, onBack, onSaved }) {
             <label className={labelCls}>Email</label>
             <input type="email" value={form.email} onChange={set("email")} className={inputCls} />
           </div>
-          <div>
+          <div className="phoneum">
             <label className={labelCls}>Phone</label>
-            <input value={form.phone} onChange={set("phone")} className={inputCls} />
+            <PhoneField value={form.phone} onChange={(v) => setForm((f) => ({ ...f, phone: v }))} className={inputCls} />
+          </div>
+          <div>
+            <label className={labelCls}>Department</label>
+            <input value={form.department} onChange={set("department")} className={inputCls} />
           </div>
           <div>
             <label className={labelCls}>Designation</label>
@@ -789,6 +888,8 @@ function AbstractAuthorDetail({ detail, dupTitles, onBack }) {
                   <div className="grid grid-cols-1 gap-x-8 sm:grid-cols-2">
                     <Field label="Mobile" value={a.mobile} />
                     <Field label="Institution" value={a.institution} />
+                    <Field label="Department" value={a.department} />
+                    <Field label="Corresponding Author" value={a.corresponding_author} />
                     <Field label="Co-authors" value={a.co_authors} />
                     <Field label="Membership/Reg ID" value={a.membership_id} />
                     <Field label="Presentation Type" value={a.presentation_type} />
@@ -834,6 +935,7 @@ function AbstractReviewPanel({ abstract }) {
   const [reviewers, setReviewers] = useState([]);
   const [pick, setPick] = useState([]);
   const [msg, setMsg] = useState(null);
+  const [confirmRemove, setConfirmRemove] = useState(null); // reviewerId pending removal
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -853,8 +955,9 @@ function AbstractReviewPanel({ abstract }) {
     const res = await adminApi.assignReviewers(abstract.id, pick);
     if (res.ok) { setAssigning(false); load(); } else setMsg({ ok: false, text: (res.errors && res.errors[0]) || "Failed." });
   };
-  const remove = async (reviewerId) => {
-    if (!window.confirm("Remove this reviewer from the abstract? A submitted review is preserved but taken out of the active set.")) return;
+  const remove = (reviewerId) => setConfirmRemove(reviewerId);
+  const doRemove = async (reviewerId) => {
+    setConfirmRemove(null);
     const res = await adminApi.removeReviewer(abstract.id, reviewerId);
     if (res.ok) load();
   };
@@ -864,93 +967,235 @@ function AbstractReviewPanel({ abstract }) {
   const already = new Set((data?.reviews || []).map((r) => r.reviewer_id));
 
   return (
-    <div className="mt-5 rounded-xl border border-[#E7D9BB] bg-[#FBF7EC] p-4">
-      <div className="mb-2 flex items-center justify-between">
-        <p className="text-xs font-semibold uppercase tracking-wide text-[#8A6A12]">Reviewers & Reviews</p>
-        <button onClick={openAssign} className="rounded-lg bg-[#6E1A2B] px-3 py-1.5 text-xs font-semibold text-[#FBF1DD] hover:bg-[#4A1220] cursor-pointer">+ Assign reviewer</button>
-      </div>
+  <div className="mt-5 rounded-xl border border-[#E7D9BB] bg-[#FBF7EC] p-4">
+    <div className="mb-2 flex items-center justify-between">
+      <p className="text-xs font-semibold uppercase tracking-wide text-[#8A6A12]">
+        Reviewers & Reviews
+      </p>
+      <button
+        onClick={openAssign}
+        className="rounded-lg bg-[#6E1A2B] px-3 py-1.5 text-xs font-semibold text-[#FBF1DD] hover:bg-[#4A1220] cursor-pointer"
+      >
+        + Assign reviewer
+      </button>
+    </div>
 
-      {loading ? (
-        <p className="text-sm text-[#6E5C54]">Loading…</p>
-      ) : !data || data.reviews.length === 0 ? (
-        <p className="text-sm text-[#6E5C54]">No reviewers assigned yet.</p>
-      ) : (
-        <>
-          <div className="mb-2 flex flex-wrap gap-3 text-xs text-[#6E5C54]">
-            <span>Assigned: <b>{data.summary.total}</b></span>
-            <span>Completed: <b className="text-green-700">{data.summary.completed}</b></span>
-            <span>Pending: <b className="text-amber-700">{data.summary.pending}</b></span>
-            <span>COI: <b className="text-orange-700">{data.summary.coi}</b></span>
-            <span>Avg score: <b>{data.summary.averageScore != null ? `${data.summary.averageScore} / 15` : "—"}</b></span>
-          </div>
-          <div className="overflow-x-auto rounded-lg border border-[#E7D9BB] bg-white">
-            <table className="w-full min-w-[520px] text-left text-sm">
-              <thead className="bg-[#F5F0E3] text-xs uppercase tracking-wide text-[#8A6A12]">
-                <tr>
-                  <th className="px-3 py-2 font-semibold">Judge</th>
-                  <th className="px-3 py-2 font-semibold">Status</th>
-                  <th className="px-3 py-2 font-semibold">Score</th>
-                  <th className="px-3 py-2 font-semibold">Details</th>
-                  <th className="px-3 py-2 font-semibold">Action</th>
+    {loading ? (
+      <p className="text-sm text-[#6E5C54]">Loading…</p>
+    ) : !data || data.reviews.length === 0 ? (
+      <p className="text-sm text-[#6E5C54]">
+        No reviewers assigned yet.
+      </p>
+    ) : (
+      <>
+        <div className="mb-2 flex flex-wrap gap-3 text-xs text-[#6E5C54]">
+          <span>
+            Assigned: <b>{data.summary.total}</b>
+          </span>
+          <span>
+            Completed:{" "}
+            <b className="text-green-700">{data.summary.completed}</b>
+          </span>
+          <span>
+            Pending:{" "}
+            <b className="text-amber-700">{data.summary.pending}</b>
+          </span>
+          <span>
+            COI: <b className="text-orange-700">{data.summary.coi}</b>
+          </span>
+          <span>
+            Avg score:{" "}
+            <b>
+              {data.summary.averageScore != null
+                ? `${data.summary.averageScore} / 15`
+                : "—"}
+            </b>
+          </span>
+        </div>
+
+        <div className="overflow-x-auto rounded-lg border border-[#E7D9BB] bg-white">
+          <table className="w-full min-w-[520px] text-left text-sm">
+            <thead className="bg-[#F5F0E3] text-xs uppercase tracking-wide text-[#8A6A12]">
+              <tr>
+                <th className="px-3 py-2 font-semibold">Judge</th>
+                <th className="px-3 py-2 font-semibold">Status</th>
+                <th className="px-3 py-2 font-semibold">Score</th>
+                <th className="px-3 py-2 font-semibold">Details</th>
+                <th className="px-3 py-2 font-semibold">Action</th>
+              </tr>
+            </thead>
+
+            <tbody>
+              {data.reviews.map((r) => (
+                <tr
+                  key={r.assignment_id}
+                  className="border-t border-[#F0E7D3] align-top"
+                >
+                  <td className="px-3 py-2">
+                    {r.reviewer_name}
+                    <div className="font-mono text-[10px] text-[#6E5C54]">
+                      {r.reviewer_code}
+                    </div>
+                  </td>
+
+                  <td className="px-3 py-2">
+                    <StatusPill status={r.review_status} />
+                  </td>
+
+                  <td className="px-3 py-2">
+                    {r.review_status === "completed" &&
+                    r.total_score != null
+                      ? `${r.total_score} / 15`
+                      : "—"}
+                  </td>
+
+                  <td className="px-3 py-2 text-xs text-[#6E5C54]">
+                    {r.review_status === "coi" ? (
+                      <span className="text-orange-700">
+                        COI: {r.coi_reason}
+                      </span>
+                    ) : null}
+
+                    {r.review_status === "completed" ? (
+                      <>
+                        {(r.scores || [])
+                          .map(
+                            (s) =>
+                              `${
+                                critById[s.criterion_id]?.name ||
+                                s.criterion_id
+                              }: ${s.score}`
+                          )
+                          .join(", ")}
+
+                        {r.comments ? (
+                          <div className="mt-0.5">“{r.comments}”</div>
+                        ) : null}
+
+                        {r.recommended_category ? (
+                          <div className="mt-0.5">
+                            Rec: {r.recommended_category}
+                          </div>
+                        ) : null}
+                      </>
+                    ) : null}
+                  </td>
+
+                  <td className="px-3 py-2">
+                    <button
+                      onClick={() => remove(r.reviewer_id)}
+                      className="text-xs font-semibold text-red-700 underline cursor-pointer"
+                    >
+                      Remove
+                    </button>
+                  </td>
                 </tr>
-              </thead>
-              <tbody>
-                {data.reviews.map((r) => (
-                  <tr key={r.assignment_id} className="border-t border-[#F0E7D3] align-top">
-                    <td className="px-3 py-2">{r.reviewer_name}<div className="font-mono text-[10px] text-[#6E5C54]">{r.reviewer_code}</div></td>
-                    <td className="px-3 py-2"><StatusPill status={r.review_status} /></td>
-                    <td className="px-3 py-2">{r.review_status === "completed" && r.total_score != null ? `${r.total_score} / 15` : "—"}</td>
-                    <td className="px-3 py-2 text-xs text-[#6E5C54]">
-                      {r.review_status === "coi" ? <span className="text-orange-700">COI: {r.coi_reason}</span> : null}
-                      {r.review_status === "completed" ? (
-                        <>
-                          {(r.scores || []).map((s) => `${critById[s.criterion_id]?.name || s.criterion_id}: ${s.score}`).join(", ")}
-                          {r.comments ? <div className="mt-0.5">“{r.comments}”</div> : null}
-                          {r.recommended_category ? <div className="mt-0.5">Rec: {r.recommended_category}</div> : null}
-                        </>
-                      ) : null}
-                    </td>
-                    <td className="px-3 py-2">
-                      <button onClick={() => remove(r.reviewer_id)} className="text-xs font-semibold text-red-700 underline cursor-pointer">Remove</button>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </>
-      )}
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </>
+    )}
 
-      {assigning ? (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/30 p-4" onClick={() => setAssigning(false)}>
-          <div className="w-full max-w-md rounded-2xl bg-white p-5 shadow-2xl" onClick={(e) => e.stopPropagation()}>
-            <h3 className="font-serif text-lg font-bold text-[#6E1A2B]">Assign reviewers</h3>
-            <p className="mt-0.5 text-xs text-[#6E5C54]">{abstract.abstract_no} · {abstract.title}</p>
-            {msg ? <p className="mt-2 text-sm text-red-700">{msg.text}</p> : null}
-            <div className="mt-3 max-h-64 overflow-y-auto rounded-lg border border-[#E7D9BB]">
-              {reviewers.length === 0 ? (
-                <p className="px-3 py-4 text-sm text-[#6E5C54]">No active reviewers. Add reviewers in the Reviewers tab first.</p>
-              ) : reviewers.map((rv) => {
+    {assigning ? (
+      <div
+        className="fixed inset-0 z-50 flex items-center justify-center bg-black/30 p-4"
+        onClick={() => setAssigning(false)}
+      >
+        <div
+          className="w-full max-w-md rounded-2xl bg-white p-5 shadow-2xl"
+          onClick={(e) => e.stopPropagation()}
+        >
+          <h3 className="font-serif text-lg font-bold text-[#6E1A2B]">
+            Assign reviewers
+          </h3>
+
+          <p className="mt-0.5 text-xs text-[#6E5C54]">
+            {abstract.abstract_no} · {abstract.title}
+          </p>
+
+          {msg ? (
+            <p className="mt-2 text-sm text-red-700">{msg.text}</p>
+          ) : null}
+
+          <div className="mt-3 max-h-64 overflow-y-auto rounded-lg border border-[#E7D9BB]">
+            {reviewers.length === 0 ? (
+              <p className="px-3 py-4 text-sm text-[#6E5C54]">
+                No active reviewers. Add reviewers in the Reviewers tab first.
+              </p>
+            ) : (
+              reviewers.map((rv) => {
                 const isSet = already.has(rv.id);
+
                 return (
-                  <label key={rv.id} className={`flex items-center gap-2 border-b border-[#F0E7D3] px-3 py-2 text-sm ${isSet ? "opacity-50" : "cursor-pointer"}`}>
-                    <input type="checkbox" disabled={isSet} checked={isSet || pick.includes(rv.id)}
-                      onChange={(e) => setPick((p) => e.target.checked ? [...p, rv.id] : p.filter((x) => x !== rv.id))} />
-                    <span className="flex-1">{rv.name} <span className="text-xs text-[#6E5C54]">({rv.email})</span></span>
-                    {isSet ? <span className="text-[10px] font-semibold text-[#8A6A12]">Assigned</span> : null}
+                  <label
+                    key={rv.id}
+                    className={`flex items-center gap-2 border-b border-[#F0E7D3] px-3 py-2 text-sm ${
+                      isSet ? "opacity-50" : "cursor-pointer"
+                    }`}
+                  >
+                    <input
+                      type="checkbox"
+                      disabled={isSet}
+                      checked={isSet || pick.includes(rv.id)}
+                      onChange={(e) =>
+                        setPick((p) =>
+                          e.target.checked
+                            ? [...p, rv.id]
+                            : p.filter((x) => x !== rv.id)
+                        )
+                      }
+                    />
+
+                    <span className="flex-1">
+                      {rv.name}{" "}
+                      <span className="text-xs text-[#6E5C54]">
+                        ({rv.email})
+                      </span>
+                    </span>
+
+                    {isSet ? (
+                      <span className="text-[10px] font-semibold text-[#8A6A12]">
+                        Assigned
+                      </span>
+                    ) : null}
                   </label>
                 );
-              })}
-            </div>
-            <div className="mt-4 flex gap-2">
-              <button onClick={doAssign} className="rounded-lg bg-[#6E1A2B] px-5 py-2 text-sm font-semibold text-[#FBF1DD] hover:bg-[#4A1220] cursor-pointer">Assign</button>
-              <button onClick={() => setAssigning(false)} className="rounded-lg border border-[#E7D9BB] px-5 py-2 text-sm font-semibold text-[#6E5C54] cursor-pointer">Cancel</button>
-            </div>
+              })
+            )}
+          </div>
+
+          <div className="mt-4 flex gap-2">
+            <button
+              onClick={doAssign}
+              className="rounded-lg bg-[#6E1A2B] px-5 py-2 text-sm font-semibold text-[#FBF1DD] hover:bg-[#4A1220] cursor-pointer"
+            >
+              Assign
+            </button>
+
+            <button
+              onClick={() => setAssigning(false)}
+              className="rounded-lg border border-[#E7D9BB] px-5 py-2 text-sm font-semibold text-[#6E5C54] cursor-pointer"
+            >
+              Cancel
+            </button>
           </div>
         </div>
-      ) : null}
-    </div>
-  );
+      </div>
+    ) : null}
+
+    {confirmRemove ? (
+      <AdminDialog
+        title="Remove reviewer"
+        message="Remove this reviewer from the abstract? A submitted review is preserved but taken out of the active set."
+        confirmLabel="Remove"
+        tone="danger"
+        onConfirm={() => doRemove(confirmRemove)}
+        onClose={() => setConfirmRemove(null)}
+      />
+    ) : null}
+  </div>
+);
 }
 
 // ── Reviewers management tab ────────────────────────────
@@ -1252,6 +1497,423 @@ function addonPayments(r) {
   } catch {
     return [];
   }
+}
+
+// Reusable themed dialog (replaces window.prompt / confirm / alert).
+// - With `onConfirm` → confirm/prompt dialog (Cancel + confirm button).
+// - With `input` → shows a text field; the entered value is passed to onConfirm.
+// - Without `onConfirm` → info dialog (single OK button).
+function AdminDialog({ title, message, input, placeholder, confirmLabel = "Confirm", cancelLabel = "Cancel", tone = "primary", onConfirm, onClose }) {
+  const [val, setVal] = useState("");
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    const onKey = (e) => { if (e.key === "Escape") onClose(); };
+    document.addEventListener("keydown", onKey);
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => { document.removeEventListener("keydown", onKey); document.body.style.overflow = prev; };
+  }, [onClose]);
+
+  const confirmCls = tone === "danger" ? "bg-[#B3261E] hover:bg-[#8f1e18]" : "bg-[#6E1A2B] hover:bg-[#4A1220]";
+  const runConfirm = async () => { setBusy(true); try { await onConfirm(val); } finally { setBusy(false); } };
+
+  return (
+    <div
+      className="fixed inset-0 z-[100] flex items-center justify-center bg-black/50 p-4 backdrop-blur-sm"
+      role="dialog" aria-modal="true"
+      onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}
+    >
+      <div className="w-full max-w-md overflow-hidden rounded-2xl bg-[#FBF5E9] shadow-2xl">
+        <div className="bg-[#6E1A2B] px-5 py-4 text-center">
+          <h3 className="font-serif text-lg font-semibold text-[#FBF1DD]">{title}</h3>
+        </div>
+        <div className="px-5 py-5 text-center">
+          <p className="whitespace-pre-line text-sm text-[#33242A]">{message}</p>
+          {input ? (
+            <input
+              autoFocus value={val} onChange={(e) => setVal(e.target.value)} placeholder={placeholder}
+              onKeyDown={(e) => { if (e.key === "Enter" && onConfirm) runConfirm(); }}
+              className="mt-4 w-full rounded-lg border border-[#E7D9BB] bg-white px-3 py-2 text-sm focus:border-[#6E1A2B] focus:outline-none"
+            />
+          ) : null}
+          <div className="mt-6 flex justify-center gap-3">
+            {onConfirm ? (
+              <>
+                <button type="button" onClick={onClose} disabled={busy} className="cursor-pointer rounded-full border border-[#E7D9BB] bg-white px-6 py-2.5 text-sm font-semibold text-[#6E1A2B] transition hover:bg-[#F3E7C6] disabled:opacity-50">{cancelLabel}</button>
+                <button type="button" onClick={runConfirm} disabled={busy} className={`cursor-pointer rounded-full px-6 py-2.5 text-sm font-semibold text-[#FBF1DD] transition ${confirmCls} disabled:opacity-60`}>{busy ? "Working…" : confirmLabel}</button>
+              </>
+            ) : (
+              <button type="button" onClick={onClose} className="cursor-pointer rounded-full bg-[#6E1A2B] px-6 py-2.5 text-sm font-semibold text-[#FBF1DD] transition hover:bg-[#4A1220]">OK</button>
+            )}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ── Liver Transplant Pathology tab (mirrors the Registrations tab) ──
+function LiverTransplantTab() {
+  const [filters, setFilters] = useState({ q: "", status: "", from: "", to: "", page: 1, pageSize: 10 });
+  const [data, setData] = useState({ rows: [], total: 0 });
+  const [loading, setLoading] = useState(false);
+  const [detail, setDetail] = useState(null);
+  const [editing, setEditing] = useState(null);
+  const [resendId, setResendId] = useState(null);
+  const [toast, setToast] = useState(null);
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    const res = await adminApi.liverTransplant(filters);
+    setLoading(false);
+    if (res.ok) setData({ rows: res.rows, total: res.total });
+  }, [filters]);
+
+  useEffect(() => { load(); }, [load]);
+
+  const paid = data.rows.filter((r) => r.payment_status === "paid").length;
+  const pending = data.rows.filter((r) => r.payment_status === "pending").length;
+  const pages = Math.max(1, Math.ceil(data.total / filters.pageSize));
+
+  const openDetail = async (id) => {
+    const res = await adminApi.liverTransplantOne(id);
+    if (res.ok) setDetail(res.row);
+  };
+
+  const openEdit = async (id) => {
+    const res = await adminApi.liverTransplantOne(id);
+    if (res.ok) setEditing(res.row);
+  };
+
+  const resend = async (id) => {
+    setResendId(id);
+    const res = await adminApi.resendLiverTransplant(id);
+    setResendId(null);
+    setToast(
+      res.ok
+        ? { ok: true, text: `Confirmation email re-sent to ${res.to}.` }
+        : { ok: false, text: (res.errors && res.errors[0]) || `Could not send (status: ${res.emailStatus || "failed"}).` }
+    );
+    setTimeout(() => setToast(null), 5000);
+  };
+
+  if (detail) {
+    return <LiverTransplantDetail row={detail} onBack={() => setDetail(null)} />;
+  }
+  if (editing) {
+    return (
+      <LiverTransplantEdit
+        booking={editing}
+        onBack={() => setEditing(null)}
+        onSaved={() => { setEditing(null); setToast({ ok: true, text: "Booking updated." }); setTimeout(() => setToast(null), 4000); load(); }}
+      />
+    );
+  }
+
+  return (
+    <div className="mt-6">
+      {/* Summary cards */}
+      <div className="mb-6 grid grid-cols-2 gap-4 lg:grid-cols-4">
+        <Card label="Bookings" value={data.total} />
+        <Card label="Paid (page)" value={paid} />
+        <Card label="Pending (page)" value={pending} />
+        <Card label="Service Fee" value="₹1,000" />
+      </div>
+
+      {toast ? (
+        <div className={`mb-4 rounded-xl px-4 py-3 text-sm font-medium ${toast.ok ? "bg-green-50 text-green-800" : "bg-red-50 text-red-700"}`}>
+          {toast.text}
+        </div>
+      ) : null}
+
+      <Toolbar
+        filters={filters}
+        setFilters={setFilters}
+        statusOptions={[["", "All statuses"], ["paid", "Paid"], ["pending", "Pending"], ["failed", "Failed"], ["cancelled", "Cancelled"]]}
+        onExport={() => exportLiverTransplantCsv(filters)}
+        searchPlaceholder="Search reg id, name, email, phone, institution…"
+      />
+
+      <div className="mt-4 overflow-x-auto rounded-2xl border border-[#E7D9BB] bg-white">
+        <table className="w-full min-w-[840px] text-left text-sm">
+          <thead className="bg-[#F5F0E3] text-xs uppercase tracking-wide text-[#8A6A12]">
+            <tr>
+              {["Sl.No", "Reg ID", "Name", "Email", "Phone", "Institution", "Amount", "Payment", "Date", "Action"].map((h) => (
+                <th key={h} className="px-4 py-3 font-semibold">{h}</th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {loading ? (
+              <tr><td colSpan={10} className="px-4 py-8 text-center text-[#6E5C54]">Loading…</td></tr>
+            ) : data.rows.length === 0 ? (
+              <tr><td colSpan={10} className="px-4 py-8 text-center text-[#6E5C54]">No bookings found.</td></tr>
+            ) : (
+              data.rows.map((r, i) => (
+                <tr key={r.id} className="border-t border-[#F0E7D3]">
+                  <td className="px-4 py-3 text-[#6E5C54]">{(filters.page - 1) * filters.pageSize + i + 1}</td>
+                  <td className="px-4 py-3 font-mono text-xs">{r.registration_id || `#${r.id}`}</td>
+                  <td className="px-4 py-3 font-medium text-[#33242A]">{r.full_name}</td>
+                  <td className="px-4 py-3">{r.email}</td>
+                  <td className="px-4 py-3">{r.phone_number || "—"}</td>
+                  <td className="px-4 py-3">{r.institution || "—"}</td>
+                  <td className="px-4 py-3">{money(r.total_amount, "₹")}</td>
+                  <td className="px-4 py-3"><StatusPill status={r.payment_status} /></td>
+                  <td className="px-4 py-3 text-xs text-[#6E5C54]">{fmtDate(r.created_at)}</td>
+                  <td className="px-4 py-3">
+                    <div className="flex items-center gap-3 whitespace-nowrap">
+                      <button onClick={() => openDetail(r.id)} className="text-xs font-semibold text-[#6E1A2B] underline cursor-pointer">View</button>
+                      <button onClick={() => openEdit(r.id)} className="text-xs font-semibold text-[#6E1A2B] underline cursor-pointer">Edit</button>
+                      <button
+                        onClick={() => resend(r.id)}
+                        disabled={resendId === r.id}
+                        className="text-xs font-semibold text-[#6E1A2B] underline disabled:opacity-50 cursor-pointer"
+                      >
+                        {resendId === r.id ? "Sending…" : "Resend"}
+                      </button>
+                    </div>
+                  </td>
+                </tr>
+              ))
+            )}
+          </tbody>
+        </table>
+      </div>
+
+      <Pager page={filters.page} pages={pages} total={data.total} onPage={(p) => setFilters((f) => ({ ...f, page: p }))} />
+    </div>
+  );
+}
+
+// ── Liver Transplant detail — full page (mirrors RegistrationDetail) ──
+function LiverTransplantDetail({ row: r, onBack }) {
+  return (
+    <div className="mt-6">
+      <div className="mb-4 flex items-center justify-end gap-2">
+        
+        <button onClick={onBack} className="inline-flex items-center gap-1 rounded-full border border-[#E7D9BB] bg-white px-4 py-2 text-sm font-semibold text-[#6E1A2B] hover:bg-[#F4ECD9] cursor-pointer">← Back</button>
+      </div>
+
+      <div className="rounded-2xl border border-[#E7D9BB] bg-white p-6 sm:p-8">
+        <div className="flex flex-col items-start gap-3 border-b border-[#F0E7D3] pb-4">
+          <span className="rounded-lg bg-[#6E1A2B] px-3 py-1 font-mono text-sm font-semibold text-[#FBF1DD]">
+           {r.registration_id}
+          </span>
+          <h2 className="font-serif text-xl font-bold text-[#6E1A2B] sm:text-2xl">{r.full_name} <StatusPill status={r.payment_status} /></h2>
+        </div>
+        
+
+        <div className="grid grid-cols-1 gap-x-10 gap-y-2 sm:grid-cols-2">
+          <Field label="Name" value={r.full_name} />
+          <Field label="Email" value={r.email} />
+          <Field label="Phone" value={r.phone_number} />
+          <Field label="Department" value={r.department} />
+          <Field label="Designation" value={r.designation} />
+          <Field label="Institution" value={r.institution} />
+          <Field label="MCI / NMC Number" value={r.mci_nmc_number} />
+          <Field label="MCI State Council" value={r.mci_state_council} />
+          <Field label="Service" value="Liver Transplant Pathology Certificate Course" />
+          <Field label="Address" value={r.address} />
+          <Field label="City" value={r.city} />
+          <Field label="State" value={r.state} />
+          <Field label="Date" value={fmtDate(r.created_at)} />
+        </div>
+
+        {/* Payment breakdown */}
+        <div className="mt-8">
+          <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-[#8A6A12]">Payment breakdown</p>
+          {r.payment_status !== "paid" ? (
+            <p className="rounded-xl border border-[#E7D9BB] bg-[#FBF7EC] px-4 py-3 text-sm text-[#6E5C54]">
+              No payment breakdown — this booking is <b className="text-[#6E1A2B]">{r.payment_status}</b> (payment not completed).
+            </p>
+          ) : (
+            <div className="overflow-x-auto">
+              <div className="overflow-hidden rounded-xl border border-[#E7D9BB]">
+                <table className="w-full min-w-[720px] text-left text-sm">
+                  <thead className="bg-[#F5F0E3] text-xs uppercase tracking-wide text-[#8A6A12]">
+                    <tr>
+                      <th className="px-3 py-2 font-semibold">Date</th>
+                      <th className="px-3 py-2 font-semibold">For</th>
+                      <th className="px-3 py-2 font-semibold">Amount Paid (Incl. GST)</th>
+                      <th className="px-3 py-2 font-semibold">Payment ID</th>
+                      <th className="px-3 py-2 font-semibold">Invoice</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <tr className="border-t border-[#F0E7D3]">
+                      <td className="px-3 py-2 text-xs text-[#6E5C54]">{fmtDate(r.created_at)}</td>
+                      <td className="px-3 py-2">Liver Transplant Pathology Certificate Course</td>
+                      <td className="px-3 py-2">{money(r.total_amount, "₹")}</td>
+                      <td className="px-3 py-2 font-mono text-xs">{r.payment_transaction_id || "—"}</td>
+                      <td className="px-3 py-2">
+                        <button onClick={() => downloadLiverTransplantInvoice(r.id)} className="text-xs font-semibold text-[#6E1A2B] underline cursor-pointer">↓ Download</button>
+                      </td>
+                    </tr>
+                    <tr className="border-t-2 border-[#C9A227]/50 bg-[#F5F0E3] font-semibold text-[#6E1A2B]">
+                      <td className="px-3 py-2" colSpan={2}>Total</td>
+                      <td className="px-3 py-2">{money(r.total_amount, "₹")}</td>
+                      <td className="px-3 py-2" colSpan={2} />
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+         
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ── Liver Transplant edit — full page form (mirrors RegistrationEdit) ──
+function LiverTransplantEdit({ booking, onBack, onSaved }) {
+  const [form, setForm] = useState({
+    fullName: booking.full_name || "",
+    email: booking.email || "",
+    phoneNumber: booking.phone_number || "",
+    department: booking.department || "",
+    designation: booking.designation || "",
+    institution: booking.institution || "",
+    mciNmcNumber: booking.mci_nmc_number || "",
+    mciStateCouncil: booking.mci_state_council || "",
+    address: booking.address || "",
+    city: booking.city || "",
+    state: booking.state || "",
+  });
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState(null);
+  const set = (k) => (e) => setForm((f) => ({ ...f, [k]: e.target.value }));
+
+  const inputCls = "w-full rounded-lg border border-[#E7D9BB] bg-white px-3 py-2 text-sm focus:border-[#6E1A2B] focus:outline-none";
+  const labelCls = "mb-1 block text-xs font-semibold text-[#6E1A2B]";
+
+  const save = async () => {
+    setMsg(null);
+    if (!form.fullName.trim() || !form.email.trim()) {
+      setMsg({ ok: false, text: "Name and email are required." });
+      return;
+    }
+    setBusy(true);
+    const res = await adminApi.updateLiverTransplant(booking.id, form);
+    setBusy(false);
+    if (res.ok) onSaved();
+    else setMsg({ ok: false, text: (res.errors && res.errors[0]) || "Update failed." });
+  };
+
+  return (
+    <div className="mt-6">
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-3">
+          <span className="rounded-lg bg-[#6E1A2B] px-3 py-1 font-mono text-sm font-semibold text-[#FBF1DD]">
+            {booking.registration_id || `#${booking.id}`}
+          </span>
+          <h2 className="font-serif text-xl font-bold text-[#6E1A2B] sm:text-2xl">Edit booking</h2>
+        </div>
+        <button onClick={onBack} className="ml-auto inline-flex items-center gap-1 rounded-full border border-[#E7D9BB] bg-white px-4 py-2 text-sm font-semibold text-[#6E1A2B] hover:bg-[#F4ECD9] cursor-pointer">
+          ← Back
+        </button>
+      </div>
+
+      <div className="rounded-2xl border border-[#E7D9BB] bg-white p-5 shadow-[0_10px_30px_-22px_rgba(110,26,43,0.4)] sm:p-7">
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+          <div>
+            <label className={labelCls}>Full Name</label>
+            <input value={form.fullName} onChange={set("fullName")} className={inputCls} />
+          </div>
+          <div>
+            <label className={labelCls}>Email</label>
+            <input type="email" value={form.email} onChange={set("email")} className={inputCls} />
+          </div>
+          <div className="phoneum">
+            <label className={labelCls}>Phone</label>
+            <PhoneField value={form.phoneNumber} onChange={(v) => setForm((f) => ({ ...f, phoneNumber: v }))} className={inputCls} />
+          </div>
+          <div>
+            <label className={labelCls}>Department</label>
+            <input value={form.department} onChange={set("department")} className={inputCls} />
+          </div>
+          <div>
+            <label className={labelCls}>Designation</label>
+            <input value={form.designation} onChange={set("designation")} className={inputCls} />
+          </div>
+          <div>
+            <label className={labelCls}>Institution</label>
+            <input value={form.institution} onChange={set("institution")} className={inputCls} />
+          </div>
+          <div>
+            <label className={labelCls}>MCI / NMC Number</label>
+            <input value={form.mciNmcNumber} onChange={set("mciNmcNumber")} className={inputCls} />
+          </div>
+          <div>
+            <label className={labelCls}>MCI State Council</label>
+            <select value={form.mciStateCouncil} onChange={set("mciStateCouncil")} className={inputCls}>
+              <option value="">Select State Council</option>
+              {MCI_STATES.map((s) => <option key={s} value={s}>{s}</option>)}
+            </select>
+          </div>
+          <div className="sm:col-span-2">
+            <label className={labelCls}>Address</label>
+            <textarea value={form.address} onChange={set("address")} rows={2} className={inputCls} />
+          </div>
+          <div>
+            <label className={labelCls}>City</label>
+            <input value={form.city} onChange={set("city")} className={inputCls} />
+          </div>
+          <div>
+            <label className={labelCls}>State</label>
+            <input value={form.state} onChange={set("state")} className={inputCls} />
+          </div>
+        </div>
+
+        <p className="mt-4 text-xs text-[#6E5C54]">Payment amount, order number and Razorpay details are not editable here.</p>
+
+        {msg ? <p className={`mt-3 text-sm font-medium ${msg.ok ? "text-green-700" : "text-red-700"}`}>{msg.text}</p> : null}
+
+        <div className="mt-5 flex gap-3">
+          <button onClick={save} disabled={busy} className="rounded-lg bg-[#6E1A2B] px-6 py-2.5 text-sm font-semibold text-[#FBF1DD] hover:bg-[#4A1220] disabled:opacity-60 cursor-pointer">
+            {busy ? "Saving…" : "Update"}
+          </button>
+          <button onClick={onBack} className="rounded-lg border border-[#E7D9BB] px-6 py-2.5 text-sm font-semibold text-[#6E5C54] hover:bg-[#F4ECD9] cursor-pointer">
+            Cancel
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// Names of workshops on a registration row (array of strings or {name}).
+function wsNames(v) {
+  let a = v;
+  if (typeof v === "string") { try { a = JSON.parse(v); } catch { return []; } }
+  if (!Array.isArray(a)) return [];
+  return a.map((w) => (typeof w === "string" ? w : w && w.name)).filter(Boolean);
+}
+
+// Count of accompanying persons on a registration row.
+function guestCount(v) {
+  let a = v;
+  if (typeof v === "string") { try { a = JSON.parse(v); } catch { return 0; } }
+  if (!Array.isArray(a)) return 0;
+  return a.filter((g) => g && (g.name || typeof g === "string")).length;
+}
+
+// Build the "For" label for the FIRST (base) payment: conference plus whatever
+// workshops / accompanying were part of that first payment (i.e. total minus the
+// later add-on payments). Only non-zero components are listed.
+function baseForText(r, addons) {
+  const allWs = wsNames(r.workshops);
+  const addonWs = (addons || []).flatMap((p) => (Array.isArray(p.workshops) ? p.workshops : []));
+  const baseWs = allWs.filter((n) => !addonWs.includes(n));
+  const addonGuests = (addons || []).reduce(
+    (s, p) => s + (Array.isArray(p.guests) ? p.guests.length : 0), 0
+  );
+  const baseGuests = Math.max(0, guestCount(r.guests) - addonGuests);
+  const parts = ["Conference Registration"];
+  if (baseWs.length) parts.push(`Workshop${baseWs.length > 1 ? "s" : ""} (${baseWs.join(", ")})`);
+  if (baseGuests > 0) parts.push(`Accompanying ×${baseGuests}`);
+  return parts.join(", ");
 }
 
 function fmtJson(v) {

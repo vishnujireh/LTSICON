@@ -1,13 +1,21 @@
 import React from "react";
 import KolamDivider from "./KolamDivider";
-import islewater from "../../public/isle-water.jpg";
+import marina from "../../public/marina-beach.jpg";
+import kapaleeshwarar from "../../public/kapaleeshwarar.jpg";
+import shoreTemple from "../../public/shore-temple.jpg";
+import santhome from "../../public/santhome-church.jpg";
+
+const COLLAGE = [marina, kapaleeshwarar, shoreTemple, santhome];
+
 export default function Welcome() {
   return (
     <section className="bg-[#FBF3E7] py-24 px-5 lg:px-10 xl:px-20 2xl:px-32">
-      
+
       <div className="mx-auto grid items-center gap-12 lg:grid-cols-2 lg:gap-16">
-        <div className="grid h-[300px] place-items-center rounded-[18px] border border-[#D2D2D7] bg-[#F5F5F7] font-medium text-[#86868B] sm:h-[440px]">
-          <img src={islewater} alt="Isle of Water" className="h-full w-full rounded-[18px] object-cover" />
+        <div className="grid h-[320px] grid-cols-2 grid-rows-2 overflow-hidden rounded-[18px] shadow-[0_24px_55px_-30px_rgba(74,18,32,0.45)] sm:h-[460px]">
+          {COLLAGE.map((src, i) => (
+            <img key={i} src={src} alt="Chennai" loading="lazy" className="h-full w-full object-cover" />
+          ))}
         </div>
 
         <div>

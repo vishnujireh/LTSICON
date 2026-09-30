@@ -19,6 +19,7 @@ import Program from './components/Program.jsx';
 import Abstracts from './components/Abstracts.jsx';
 import Registration from './components/Registration.jsx';
 import Venue from './components/Venue.jsx';
+import LiverTransplantPathology from './components/LiverTransplantPathology.jsx';
 import Contact from './components/Contact.jsx';
 import CtaTile from './components/CtaTile.jsx';
 import Footer from './components/Footer.jsx';
@@ -81,6 +82,7 @@ export default function App() {
       <Abstracts />
       <Registration />
       <Venue />
+      <LiverTransplantPathology />
       <Contact />
       <CtaTile />
       <Footer />

@@ -97,6 +97,7 @@ export default function RegisterPage() {
   const [user, setUser] = useState(() => getCurrentUser());
   const hasDraft = !!getDraft();
   const [forceLogin, setForceLogin] = useState(false);
+  const [emailExists, setEmailExists] = useState(false); // show inline "already registered" + Log in button
   const [showRegister, setShowRegister] = useState(false); // "Create account" -> use Step 1 form
 
   const [step, setStep] = useState(1);
@@ -104,7 +105,7 @@ export default function RegisterPage() {
 
   const [form, setForm] = useState({
     name: "", email: "", phone: "", dialCode: "91", iso2: "in",
-    designation: "", institution: "", address: "", mciNumber: "", mciState: "", ltsiMemberNo: "", password: "",
+    designation: "", department: "", institution: "", address: "", mciNumber: "", mciState: "", ltsiMemberNo: "", password: "",
   });
   const [category, setCategory] = useState("");
   const [workshops, setWorkshops] = useState([]);
@@ -129,6 +130,9 @@ export default function RegisterPage() {
     const { value } = e.target;
     setForm((f) => ({ ...f, [k]: value }));
     setErrors((prev) => (prev[k] ? { ...prev, [k]: undefined } : prev));
+    // Editing the email clears the "already registered" state so the Log in
+    // button/message goes away until they submit again.
+    if (k === "email") setEmailExists(false);
   };
 
   const validateStep1 = () => {
@@ -138,6 +142,9 @@ export default function RegisterPage() {
     else if (!/\S+@\S+\.\S+/.test(form.email)) next.email = "Please enter a valid email address.";
     if (!form.designation.trim()) next.designation = "Designation is required.";
     if (!form.institution.trim()) next.institution = "Institution is required.";
+    if (!form.phone.trim()) next.phone = "Phone number is required.";
+    if (!form.department.trim()) next.department = "Department is required.";
+    if (!form.mciNumber.trim()) next.mciNumber = "MCI / NMC number is required.";
     // Password is only needed when creating a new account (not for a logged-in user).
     if (!user) {
       if (!form.password) next.password = "Password is required.";
@@ -190,6 +197,7 @@ export default function RegisterPage() {
       phone: phone || f.phone,
       dialCode: dialCode || f.dialCode,
       designation: addonInfo.designation || f.designation,
+      department: addonInfo.department || f.department,
       institution: addonInfo.institution || f.institution,
       address: addonInfo.address || f.address,
       mciNumber: addonInfo.mciNumber || f.mciNumber,
@@ -286,7 +294,7 @@ export default function RegisterPage() {
     const found = validateStep1();
     if (Object.keys(found).length) {
       setErrors(found);
-      const firstKey = ["name", "email", "designation", "institution", "password"].find((k) => found[k]);
+      const firstKey = ["name", "email", "phone", "department", "designation", "institution", "mciNumber", "password"].find((k) => found[k]);
       document.querySelector(`[data-field="${firstKey}"]`)?.scrollIntoView({ behavior: "smooth", block: "center" });
       return;
     }
@@ -300,13 +308,16 @@ export default function RegisterPage() {
     // device. This is best-effort: it never blocks the actual registration + payment.
     const res = await apiRegister({ name: form.name, email: form.email, password: form.password });
     if (!res.ok && /already exists/i.test((res.errors || []).join(" "))) {
-      // Email already registered — ask them to log in instead of creating a new account.
-      setForceLogin(true);
-      setErrors({ email: "An account with this email already exists. Please log in to continue." });
+      // Email already registered — stay on the form, show the inline validation
+      // message, and reveal a "Log in" button below the create button so the
+      // returning delegate can choose to log in.
+      setEmailExists(true);
+      setErrors({ email: "This email is already registered. Please log in to continue." });
       document.querySelector('[data-field="email"]')?.scrollIntoView({ behavior: "smooth", block: "center" });
       return;
     }
 
+    setEmailExists(false);
     restoredRef.current = true; // don't overwrite what we just entered
     next();
   };
@@ -341,7 +352,7 @@ export default function RegisterPage() {
     apiConfirmRegistration(regId, {
       name: form.name, email: form.email,
       phone: `+${form.dialCode} ${form.phone}`.trim(),
-      designation: form.designation, institution: form.institution,
+      designation: form.designation, department: form.department, institution: form.institution,
       address: form.address, mciNumber: form.mciNumber, mciState: form.mciState,
       category,
       ltsiMemberNo: form.ltsiMemberNo,
@@ -388,7 +399,7 @@ export default function RegisterPage() {
     const res = await apiConfirmRegistration(regId, {
       name: form.name, email: form.email,
       phone: `+${form.dialCode} ${form.phone}`.trim(),
-      designation: form.designation, institution: form.institution,
+      designation: form.designation, department: form.department, institution: form.institution,
       address: form.address, mciNumber: form.mciNumber, mciState: form.mciState,
       category,
       ltsiMemberNo: form.ltsiMemberNo,
@@ -448,12 +459,15 @@ export default function RegisterPage() {
           reference: regId,
           name: form.name, email: form.email,
           phone: `+${form.dialCode} ${form.phone}`.trim(),
-          designation: form.designation, institution: form.institution,
+          designation: form.designation, department: form.department, institution: form.institution,
           address: form.address, mciNumber: form.mciNumber, mciState: form.mciState,
           category, ltsiMemberNo: form.ltsiMemberNo,
           workshops, guests: validGuests, currency: confCurrency,
           totalAmount: grandTotalWithGst, phase: phase.key,
           regType: "full",
+          // Persist the itemised split on the pending row so the amount is
+          // known before payment (used by the webhook / manual mark-paid).
+          breakdown: buildBreakdown(),
         });
         if (lead && lead.status === 409) {
           setPayError(
@@ -598,8 +612,11 @@ export default function RegisterPage() {
                           <Field label="Email" required name="email" error={errors.email}>
                             <input type="email" className={errCls(errors.email)} value={form.email} onChange={set("email")} placeholder="name@institution.org" />
                           </Field>
-                          <Field label="Phone number" full>
+                          <Field label="Phone number" required name="phone" error={errors.phone}>
                             <PhoneInput form={form} setForm={setForm} />
+                          </Field>
+                          <Field label="Department" required name="department" error={errors.department}>
+                            <input className={errCls(errors.department)} value={form.department} onChange={set("department")} placeholder="e.g. Hepatobiliary Surgery" />
                           </Field>
                           <Field label="Designation" required name="designation" error={errors.designation}>
                             <input className={errCls(errors.designation)} value={form.designation} onChange={set("designation")} placeholder="e.g. Consultant Surgeon" />
@@ -607,8 +624,8 @@ export default function RegisterPage() {
                           <Field label="Institution" required name="institution" error={errors.institution}>
                             <input className={errCls(errors.institution)} value={form.institution} onChange={set("institution")} placeholder="Hospital / University" />
                           </Field>
-                          <Field label="MCI / NMC number">
-                            <input className={inputClass} value={form.mciNumber} onChange={set("mciNumber")} placeholder="Registration number" />
+                          <Field label="MCI / NMC number" required name="mciNumber" error={errors.mciNumber}>
+                            <input className={errCls(errors.mciNumber)} value={form.mciNumber} onChange={set("mciNumber")} placeholder="Registration number" />
                           </Field>
                           <Field label="MCI state council" >
                             <select className={inputClass} value={form.mciState} onChange={set("mciState")}>
@@ -625,7 +642,9 @@ export default function RegisterPage() {
                             </Field>
                           )}
                         </div>
-                        <Step1Nav onCreate={createAndContinue} loggedIn={!!user} />
+                        <Step1Nav onCreate={createAndContinue} loggedIn={!!user}
+                          showLogin={emailExists}
+                          onLogin={() => { setForceLogin(true); }} />
                       </Section>
                     )}
 
@@ -1061,16 +1080,28 @@ function Field({ label, required, full, children, error, name }) {
   );
 }
 
-function Step1Nav({ onCreate, loggedIn }) {
+function Step1Nav({ onCreate, loggedIn, showLogin, onLogin }) {
   // Always clickable — clicking with empty fields surfaces the inline errors
   // rather than leaving the delegate with a dead, greyed-out button.
   return (
-    <div className="mt-8 flex items-center justify-end">
-      <button type="button" onClick={onCreate}
-        className="inline-flex items-center gap-1.5 cursor-pointer rounded-full bg-[#6E1A2B] px-7 py-3 text-sm font-semibold text-[#FBF1DD] transition hover:-translate-y-0.5 hover:bg-[#4A1220]">
-        {loggedIn ? "Save & continue" : "Create account & continue"}
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" className="h-4 w-4"><path d="M5 12h14" /><path d="m12 5 7 7-7 7" /></svg>
-      </button>
+    <div className="mt-8 flex flex-col items-end gap-3">
+      <div className="flex w-full items-center justify-end">
+        <button type="button" onClick={onCreate}
+          className="inline-flex items-center gap-1.5 cursor-pointer rounded-full bg-[#6E1A2B] px-7 py-3 text-sm font-semibold text-[#FBF1DD] transition hover:-translate-y-0.5 hover:bg-[#4A1220]">
+          {loggedIn ? "Save & continue" : "Create account & continue"}
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" className="h-4 w-4"><path d="M5 12h14" /><path d="m12 5 7 7-7 7" /></svg>
+        </button>
+      </div>
+      {showLogin && (
+        <div className="flex w-full flex-col items-end gap-1">
+          <p className="text-sm text-[#6E1A2B]">Already have an account with this email?</p>
+          <button type="button" onClick={onLogin}
+            className="inline-flex items-center gap-1.5 cursor-pointer rounded-full border border-[#6E1A2B] px-7 py-3 text-sm font-semibold text-[#6E1A2B] transition hover:-translate-y-0.5 hover:bg-[#F3E7C6]">
+            Log in to continue
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" className="h-4 w-4"><path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4" /><path d="m10 17 5-5-5-5" /><path d="M15 12H3" /></svg>
+          </button>
+        </div>
+      )}
     </div>
   );
 }

@@ -54,6 +54,7 @@ export const adminApi = {
   registration: (id) => get(`/registrations/${id}`),
   updateRegistration: (id, body) => send("PUT", `/registrations/${id}`, body),
   deleteRegistration: (id) => send("DELETE", `/registrations/${id}`, {}),
+  markRegistrationPaid: (id, body) => send("POST", `/registrations/${id}/mark-paid`, body),
   resendRegistration: (id) => send("POST", `/registrations/${id}/resend`, {}),
   abstracts: (params) => get("/abstracts", params),
   abstractAuthors: (params) => get("/abstract-authors", params),
@@ -71,6 +72,12 @@ export const adminApi = {
   assignReviewers: (abstractId, reviewerIds) => send("POST", `/abstracts/${abstractId}/reviewers`, { reviewerIds }),
   reassignReviewer: (abstractId, reviewerId, toReviewerId) => send("PATCH", `/abstracts/${abstractId}/reviewers/${reviewerId}`, { toReviewerId }),
   removeReviewer: (abstractId, reviewerId) => send("DELETE", `/abstracts/${abstractId}/reviewers/${reviewerId}`, {}),
+
+  // Liver Transplant Pathology (standalone service)
+  liverTransplant: (params) => get("/liver-transplant", params),
+  liverTransplantOne: (id) => get(`/liver-transplant/${id}`),
+  updateLiverTransplant: (id, body) => send("PUT", `/liver-transplant/${id}`, body),
+  resendLiverTransplant: (id) => send("POST", `/liver-transplant/${id}/resend`, {}),
 };
 
 // Build an authed download for the CSV exports and the abstract file.
@@ -115,4 +122,11 @@ export function abstractFileUrl(fileName) {
 // Full review data export (CSV, one row per judge).
 export function exportReviewsCsv() {
   return downloadBlob(`${API_BASE}/api/admin/review-export`, "abstract-reviews.csv");
+}
+// Liver Transplant Pathology export + invoice.
+export function exportLiverTransplantCsv(params) {
+  return downloadBlob(`${API_BASE}/api/admin/liver-transplant/export${qs(params)}`, "liver-transplant.csv");
+}
+export function downloadLiverTransplantInvoice(id) {
+  return downloadBlob(`${API_BASE}/api/admin/liver-transplant/${id}/invoice`, `invoice-lt-${id}.pdf`);
 }

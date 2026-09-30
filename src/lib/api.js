@@ -48,17 +48,82 @@ async function request(path, { method = "POST", body, isForm = false, auth = fal
  * Submit an abstract. Pass a plain object of fields; if `file` (a File) is
  * present it's sent as multipart/form-data, otherwise as JSON.
  */
-export function submitAbstract(fields) {
+export async function submitAbstract(fields, onProgress) {
   const { file, ...rest } = fields;
   if (file) {
+    const contentType = file.type || "application/octet-stream";
+    // Try S3 direct upload first: ask the backend for a presigned PUT URL, upload
+    // the file straight to S3 (bypasses Cloudflare + the server), then submit the
+    // abstract with the S3 key.
+    const pre = await request("/abstracts/presign", { body: { fileName: file.name, fileType: contentType } });
+    if (pre.ok && pre.uploadUrl && pre.key) {
+      const put = await putToS3(pre.uploadUrl, file, contentType, onProgress);
+      if (!put.ok) return { ok: false, errors: ["The file upload failed. Please check your connection and try again."] };
+      return request("/abstracts", {
+        body: { ...rest, s3Key: pre.key, fileName: file.name, fileSize: file.size, fileMime: contentType },
+      });
+    }
+    // Fallback (S3 not configured): multipart through the server (local disk).
     const fd = new FormData();
     Object.entries(rest).forEach(([k, v]) =>
       fd.append(k, Array.isArray(v) ? JSON.stringify(v) : v ?? "")
     );
     fd.append("file", file);
-    return request("/abstracts", { body: fd, isForm: true });
+    return uploadWithProgress(`${API_BASE}/api/abstracts`, fd, onProgress);
   }
   return request("/abstracts", { body: rest });
+}
+
+// Direct PUT of a File to a presigned S3 URL. The Content-Type MUST match what
+// the presign used. Resolves { ok } and never throws.
+function putToS3(url, file, contentType, onProgress) {
+  return new Promise((resolve) => {
+    try {
+      const xhr = new XMLHttpRequest();
+      xhr.open("PUT", url);
+      xhr.setRequestHeader("Content-Type", contentType);
+      if (xhr.upload && typeof onProgress === "function") {
+        xhr.upload.onprogress = (e) => {
+          if (e.lengthComputable) onProgress(Math.round((e.loaded / e.total) * 100));
+        };
+      }
+      xhr.onload = () => resolve({ ok: xhr.status >= 200 && xhr.status < 300, status: xhr.status });
+      xhr.onerror = () => resolve({ ok: false });
+      xhr.send(file);
+    } catch {
+      resolve({ ok: false });
+    }
+  });
+}
+
+// Multipart upload with a progress callback (server fallback). Resolves to the
+// same shape as request() — never throws.
+function uploadWithProgress(url, formData, onProgress) {
+  return new Promise((resolve) => {
+    try {
+      const xhr = new XMLHttpRequest();
+      xhr.open("POST", url);
+      if (xhr.upload && typeof onProgress === "function") {
+        xhr.upload.onprogress = (e) => {
+          if (e.lengthComputable) onProgress(Math.round((e.loaded / e.total) * 100));
+        };
+      }
+      xhr.onload = () => {
+        let data = null;
+        try { data = JSON.parse(xhr.responseText); } catch { /* non-JSON */ }
+        if (xhr.status >= 200 && xhr.status < 300) {
+          resolve({ ok: true, status: xhr.status, ...(data || {}) });
+        } else {
+          resolve({ ok: false, status: xhr.status, errors: (data && data.errors) || ["Upload failed."] });
+        }
+      };
+      xhr.onerror = () => resolve({ ok: false, offline: true, errors: ["Network error during upload."] });
+      xhr.ontimeout = () => resolve({ ok: false, errors: ["The upload timed out. Please try again."] });
+      xhr.send(formData);
+    } catch (err) {
+      resolve({ ok: false, offline: true, errors: [err?.message || "Upload failed."] });
+    }
+  });
 }
 
 /** Step 1 lead capture. */
@@ -102,5 +167,28 @@ export function confirmRegistration(reference, payload) {
   return request(`/registrations/${encodeURIComponent(reference)}`, {
     method: "PUT",
     body: payload || {},
+  });
+}
+
+// ── Liver Transplant Pathology (standalone service; no login) ──
+
+/** Create a pending Liver Transplant booking. Returns { registrationId, amount }. */
+export function createLiverTransplant(payload) {
+  return request("/liver-transplant", { body: payload });
+}
+
+/** Confirm a Liver Transplant booking after a verified Razorpay payment. */
+export function confirmLiverTransplant(registrationId, payload) {
+  return request(`/liver-transplant/${encodeURIComponent(registrationId)}`, {
+    method: "PUT",
+    body: payload || {},
+  });
+}
+
+/** Mark a Liver Transplant booking failed/cancelled (payment aborted). */
+export function markLiverTransplantFailed(registrationId, status = "failed") {
+  return request(`/liver-transplant/${encodeURIComponent(registrationId)}/fail`, {
+    method: "PUT",
+    body: { status },
   });
 }
