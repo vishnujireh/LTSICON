@@ -1617,7 +1617,7 @@ function LiverTransplantTab() {
         <Card label="Bookings" value={data.total} />
         <Card label="Paid (page)" value={paid} />
         <Card label="Pending (page)" value={pending} />
-        <Card label="Service Fee" value="₹1,000" />
+        <Card label="Service Fee" value="₹5,000" />
       </div>
 
       {toast ? (

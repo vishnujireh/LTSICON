@@ -132,7 +132,7 @@ export default function LiverTransplantPathology() {
         <div className="mt-10 flex flex-col items-center justify-between gap-6 rounded-2xl border border-[#C9A227]/50 bg-[#6E1A2B] px-8 py-8 text-center sm:flex-row sm:text-left">
           <div>
             <p className="text-sm font-semibold uppercase tracking-[0.15em] text-[#E7C766]">Registration Fee</p>
-            <p className="mt-1 font-serif text-4xl font-bold text-white">₹1,000<span className="ml-2 align-middle text-sm font-normal text-[#F3E7C6]">(Inclusive of GST)</span></p>
+            <p className="mt-1 font-serif text-4xl font-bold text-white">₹5,000<span className="ml-2 align-middle text-sm font-normal text-[#F3E7C6]">(Inclusive of GST)</span></p>
           </div>
           <button
             type="button"
@@ -326,7 +326,7 @@ function BookingModal({ onClose }) {
             <>
               <div className="mb-4 flex items-center justify-between rounded-xl border border-[#C9A227]/50 bg-[#F3E7C6] px-4 py-3">
                 <span className="text-sm font-semibold text-[#6E1A2B]">Service Fee</span>
-                <span className="font-serif text-xl font-bold text-[#6E1A2B]">₹1,000 <span className="text-xs font-normal">(Incl. GST)</span></span>
+                <span className="font-serif text-xl font-bold text-[#6E1A2B]">₹5,000 <span className="text-xs font-normal">(Incl. GST)</span></span>
               </div>
 
               <div className="grid gap-4 sm:grid-cols-2">
@@ -379,7 +379,7 @@ function BookingModal({ onClose }) {
                 </button>
                 <button type="button" onClick={proceed} disabled={paying}
                   className="inline-flex items-center justify-center gap-2 rounded-full bg-[#6E1A2B] px-7 py-3 text-sm font-semibold text-[#FBF1DD] transition hover:-translate-y-0.5 hover:bg-[#4A1220] disabled:cursor-not-allowed disabled:opacity-60">
-                  {paying ? "Processing…" : "Proceed to Pay ₹1,000"}
+                  {paying ? "Processing…" : "Proceed to Pay ₹5,000"}
                 </button>
               </div>
             </>
