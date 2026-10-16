@@ -78,6 +78,12 @@ export const adminApi = {
   liverTransplantOne: (id) => get(`/liver-transplant/${id}`),
   updateLiverTransplant: (id, body) => send("PUT", `/liver-transplant/${id}`, body),
   resendLiverTransplant: (id) => send("POST", `/liver-transplant/${id}/resend`, {}),
+
+  // Accommodation bookings
+  accommodation: (params) => get("/accommodation", params),
+  accommodationOne: (id) => get(`/accommodation/${id}`),
+  updateAccommodation: (id, body) => send("PUT", `/accommodation/${id}`, body),
+  resendAccommodation: (id) => send("POST", `/accommodation/${id}/resend`, {}),
 };
 
 // Build an authed download for the CSV exports and the abstract file.
@@ -129,4 +135,10 @@ export function exportLiverTransplantCsv(params) {
 }
 export function downloadLiverTransplantInvoice(id) {
   return downloadBlob(`${API_BASE}/api/admin/liver-transplant/${id}/invoice`, `invoice-lt-${id}.pdf`);
+}
+export function exportAccommodationCsv(params) {
+  return downloadBlob(`${API_BASE}/api/admin/accommodation/export${qs(params)}`, "accommodation-bookings.csv");
+}
+export function downloadAccommodationInvoice(id) {
+  return downloadBlob(`${API_BASE}/api/admin/accommodation/${id}/invoice`, `invoice-acm-${id}.pdf`);
 }

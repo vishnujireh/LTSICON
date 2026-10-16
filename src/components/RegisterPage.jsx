@@ -58,13 +58,17 @@ const MCI_STATES = [
   "Uttar Pradesh Medical Council", "Uttarakhand Medical Council", "West Bengal Medical Council",
 ];
 
+// `n` is the internal step value (payment flow); `display` is the number shown
+// in the sidebar. Step 3 (Pre-Conference Workshops) is removed, so the remaining
+// steps are renumbered 1–5 for display while keeping their original `n` values.
 const STEPS = [
-  { n: 1, label: "Your Details", sub: "Personal & account" },
-  { n: 2, label: "Category", sub: "Type & fee" },
-  { n: 3, label: "Workshops", sub: "Pre-conference" },
-  { n: 4, label: "Accompanying", sub: "Guests" },
-  { n: 5, label: "Summary", sub: "Review" },
-  { n: 6, label: "Payment", sub: "Scan & submit proof" },
+  { n: 1, display: 1, label: "Your Details", sub: "Personal & account" },
+  { n: 2, display: 2, label: "Category", sub: "Type & fee" },
+  // Step 3 (Pre-Conference Workshops) is temporarily removed from the flow.
+  // { n: 3, label: "Workshops", sub: "Pre-conference" },
+  { n: 4, display: 3, label: "Accompanying", sub: "Guests" },
+  { n: 5, display: 4, label: "Summary", sub: "Review" },
+  { n: 6, display: 5, label: "Payment", sub: "Scan & submit proof" },
 ];
 
 /* --------------------------------- helpers -------------------------------- */
@@ -207,7 +211,9 @@ export default function RegisterPage() {
     setCategory(addonInfo.category || "");
   }, [addonInfo, form.name]);
 
-  // Enter the add-on flow: skip Details + Category, go straight to Workshops.
+  // Enter the add-on flow: skip Details + Category, go straight to Accompanying
+  // (Workshops step has been removed). A returning paid delegate uses this to add
+  // accompanying persons to their existing registration.
   const startAddon = () => {
     setAddon(true);
     setCategory("");
@@ -215,7 +221,7 @@ export default function RegisterPage() {
     setGuests([]);
     setForm((f) => ({ ...f, name: addonInfo?.name || user?.name || f.name, email: user?.email || f.email }));
     restoredRef.current = true; // don't let the draft-restore effect clobber this
-    setStep(3);
+    setStep(4);
     window.scrollTo({ top: 0, behavior: "auto" });
   };
 
@@ -234,9 +240,10 @@ export default function RegisterPage() {
       if (d) {
         setForm((f) => ({ ...f, ...(d.form || {}) }));
         setCategory(d.category || "");
-        setWorkshops(d.workshops || []);
+        setWorkshops([]); // Step 3 (Workshops) removed — never restore workshops.
         setGuests(d.guests || []);
-        setStep(d.step && d.step >= 2 ? d.step : 2);
+        // Clamp to a valid step (Step 3 no longer exists).
+        setStep(d.step === 3 ? 4 : (d.step && d.step >= 2 ? d.step : 2));
       }
       restoredRef.current = true;
     }
@@ -283,9 +290,15 @@ export default function RegisterPage() {
   const grandTotalLabel = grandTotalWithGst ? money("₹", grandTotalWithGst) : "—";
 
   /* ------- nav ------- */
-  const next = () => setStep((s) => Math.min(6, s + 1));
-  // In add-on mode, steps 1 (details) and 2 (category) are skipped.
-  const back = () => setStep((s) => Math.max(addon ? 3 : 1, s - 1));
+  // Step 3 (Workshops) is removed, so skip over it in both directions.
+  // In add-on mode, Details + Category are skipped, so Back floors at Accompanying (4).
+  const next = () => setStep((s) => { let n = Math.min(6, s + 1); if (n === 3) n = 4; return n; });
+  const back = () => setStep((s) => {
+    const floor = addon ? 4 : 1;
+    let n = Math.max(floor, s - 1);
+    if (n === 3) n = addon ? 4 : 2;
+    return n;
+  });
   const goHome = () => { navigate("/"); };
 
   useEffect(() => { window.scrollTo({ top: 0, behavior: "smooth" }); }, [step]);
@@ -472,7 +485,7 @@ export default function RegisterPage() {
         if (lead && lead.status === 409) {
           setPayError(
             (lead.errors && lead.errors[0]) ||
-            "You already have a conference registration. Use “Add workshops” instead."
+            "You already have a conference registration. Use “Add accompanying persons” instead."
           );
           return; // stop — the finally block resets the paying state
         }
@@ -558,18 +571,18 @@ export default function RegisterPage() {
             </div>
 
             <div className="grid gap-8 lg:grid-cols-[260px_1fr]">
-              <Stepper step={step} onJump={(n) => n < step && (!addon || n >= 3) && setStep(n)} />
+              <Stepper step={step} onJump={(n) => n < step && (!addon || n >= 4) && setStep(n)} />
 
               <div className="rounded-2xl border border-[#E7D9BB] bg-white p-6 shadow-[0_18px_50px_-30px_rgba(110,26,43,0.5)] sm:p-8">
-                {/* Returning paid delegate — offer a workshops-only add-on purchase. */}
+                {/* Returning paid delegate — offer an accompanying-persons add-on purchase. */}
                 {!addon && !submitted && !paid && addonInfo?.registered && (
                   <div className="mb-6 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#C9A227]/50 bg-[#FBF5E9] p-4">
                     <div>
                       <p className="font-semibold text-[#6E1A2B]">You're already registered{addonInfo.category ? ` as ${addonInfo.category}` : ""}.</p>
-                      <p className="text-sm text-[#6E5C54]">Need to add a workshop to your existing registration? You won't pay for the category again.</p>
+                      <p className="text-sm text-[#6E5C54]">Need to add accompanying persons to your existing registration? You won't pay for the category again.</p>
                     </div>
                     <button type="button" onClick={startAddon} className="shrink-0 rounded-full bg-[#6E1A2B] px-5 py-2.5 text-sm font-semibold text-[#FBF1DD] transition hover:bg-[#4A1220]">
-                      Add workshops
+                      Add accompanying persons
                     </button>
                   </div>
                 )}
@@ -578,7 +591,7 @@ export default function RegisterPage() {
                 {addon && !submitted && !paid && (
                   <div className="mb-6 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#C9A227]/50 bg-[#FBF5E9] p-4">
                     <p className="text-sm text-[#6E5C54]">
-                      <b className="text-[#6E1A2B]">Add-on purchase</b> — adding workshops to registration <b className="text-[#6E1A2B]">{addonInfo?.parentRef || "—"}</b>. Category isn't charged again.
+                      <b className="text-[#6E1A2B]">Add-on purchase</b> — adding accompanying persons to registration <b className="text-[#6E1A2B]">{addonInfo?.parentRef || "—"}</b>. Category isn't charged again.
                     </p>
                     <button type="button" onClick={cancelAddon} className="shrink-0 text-sm font-semibold text-[#6E1A2B] underline">
                       Cancel add-on
@@ -705,6 +718,7 @@ export default function RegisterPage() {
                       </Section>
                     )}
 
+                    {/* Step 3 · Pre-Conference Workshops — temporarily removed from the flow.
                     {step === 3 && (
                       <Section title="Step 3 · Pre-Conference Workshops" desc="Optional hands-on workshops on 10 December. Each carries its own fee.">
                         <div className="grid gap-3">
@@ -737,9 +751,10 @@ export default function RegisterPage() {
                         <Nav onBack={back} onNext={next} nextLabel={workshops.length ? "Continue" : "Skip & continue"} />
                       </Section>
                     )}
+                    */}
 
                     {step === 4 && (
-                      <Section title="Step 4 · Accompanying Persons" desc={`Add up to 4 guests. Each is charged ${money(ACCOMPANYING.currency, guestUnit)} (${phase.label}).`}>
+                      <Section title="Step 3 · Accompanying Persons" desc={`Add up to 4 guests. Each is charged ${money(ACCOMPANYING.currency, guestUnit)} (${phase.label}).`}>
                         {/* Existing accompanying persons already on the registration (add-on flow). */}
                         {addon && (addonInfo?.existingGuests || []).length > 0 && (
                           <div className="mb-4 rounded-2xl border border-[#E7D9BB] bg-[#F4ECD9] p-4">
@@ -780,11 +795,12 @@ export default function RegisterPage() {
                     )}
 
                     {step === 5 && (
-                      <Section title="Step 5 · Summary" desc="Review your registration and submit.">
+                      <Section title="Step 4 · Summary" desc="Review your registration and submit.">
                         <div className="overflow-hidden rounded-2xl border border-[#E7D9BB]">
                           <SummaryRow label="Delegate" value={form.name || "—"} sub={form.email} />
                           <SummaryRow label="Conference registration" value={category || "Not selected"} amount={catRate ? money(confCurrency, confAmount) : "—"} />
-                          <SummaryRow label="Workshops" value={workshops.length ? `${workshops.length} selected` : "None"} amount={workshops.length ? money(WS_CUR, workshopTotal) : "—"} sub={workshops.join(", ")} />
+                          {/* Workshops row removed with Step 3.
+                          <SummaryRow label="Workshops" value={workshops.length ? `${workshops.length} selected` : "None"} amount={workshops.length ? money(WS_CUR, workshopTotal) : "—"} sub={workshops.join(", ")} /> */}
                           <SummaryRow label="Accompanying persons" value={validGuests.length ? `${validGuests.length} guest${validGuests.length > 1 ? "s" : ""}` : "None"} amount={validGuests.length ? money(ACCOMPANYING.currency, guestTotal) : "—"} sub={validGuests.map((g) => g.name).join(", ")} />
 
                           {/* Itemised breakdown of how the grand total is reached. */}
@@ -835,7 +851,7 @@ export default function RegisterPage() {
                     )}
 
                     {step === 6 && (
-                      <Section title="Step 6 · Payment" desc="Pay securely online with Razorpay to complete your registration.">
+                      <Section title="Step 5 · Payment" desc="Pay securely online with Razorpay to complete your registration.">
                         {/* amount due */}
                         <div className="mb-5 flex items-center justify-between rounded-2xl bg-[#F4ECD9] px-5 py-4">
                           <div>
@@ -853,10 +869,10 @@ export default function RegisterPage() {
                         {!addon && addonInfo?.registered && (
                           <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#C9A227]/50 bg-[#FBF5E9] p-4">
                             <p className="text-sm text-[#6E5C54]">
-                              You already have a conference registration (<b className="text-[#6E1A2B]">{addonInfo.parentRef}</b>). Only one is allowed per person — you can add workshops instead.
+                              You already have a conference registration (<b className="text-[#6E1A2B]">{addonInfo.parentRef}</b>). Only one is allowed per person — you can add accompanying persons instead.
                             </p>
                             <button type="button" onClick={startAddon} className="shrink-0 rounded-full bg-[#6E1A2B] px-5 py-2.5 text-sm font-semibold text-[#FBF1DD] hover:bg-[#4A1220]">
-                              Add workshops
+                              Add accompanying persons
                             </button>
                           </div>
                         )}
@@ -883,7 +899,7 @@ export default function RegisterPage() {
                         for reference — do not delete. Superseded by the QR step above.
                     -----------------------------------------------------------------
                     {step === 6 && (
-                      <Section title="Step 6 · Payment" desc="Secure checkout. Placeholder for the live payment gateway.">
+                      <Section title="Step 5 · Payment" desc="Secure checkout. Placeholder for the live payment gateway.">
                         (old gateway placeholder — see git history)
                       </Section>
                     )}
@@ -1031,7 +1047,7 @@ function Stepper({ step, onJump }) {
           return (
             <li key={s.n}>
               <button onClick={() => onJump(s.n)} className={`flex h-9 w-9 items-center justify-center rounded-full text-sm font-bold transition ${active ? "bg-[#6E1A2B] text-white" : done ? "bg-[#C9A227] text-white" : "bg-[#F3E7C6] text-[#8A6A12]"}`}>
-                {done ? "✓" : s.n}
+                {done ? "✓" : s.display}
               </button>
             </li>
           );
@@ -1046,7 +1062,7 @@ function Stepper({ step, onJump }) {
               {i < STEPS.length - 1 && <span className={`absolute left-[17px] top-9 h-full w-0.5 ${done ? "bg-[#C9A227]" : "bg-[#E7D9BB]"}`} />}
               <button onClick={() => onJump(s.n)} disabled={s.n >= step}
                 className={`relative z-10 grid h-9 w-9 shrink-0 place-items-center rounded-full text-sm font-bold transition ${active ? "bg-[#6E1A2B] text-white ring-4 ring-[#6E1A2B]/15" : done ? "bg-[#C9A227] text-white" : "bg-[#F3E7C6] text-[#8A6A12]"}`}>
-                {done ? "✓" : s.n}
+                {done ? "✓" : s.display}
               </button>
               <div className="pt-1">
                 <div className={`text-sm font-semibold ${active ? "text-[#6E1A2B]" : "text-[#33242A]"}`}>{s.label}</div>

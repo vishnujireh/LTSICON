@@ -1,6 +1,7 @@
 import { useState } from "react";
 import IntlPhone from "./IntlPhone.jsx";
 import { submitAbstract } from "../lib/api.js";
+import { isAbstractClosed, ABSTRACT_CLOSED_MSG } from "../lib/abstractDeadline.js";
 
 const PRESENTATION_TYPES = ["Oral", "Mini-Oral", "E-Poster", "Surgical Video"];
 const TRACKS = [
@@ -140,6 +141,17 @@ function SubmissionForm() {
   const [message, setMessage] = useState("");
   const [errors, setErrors] = useState({}); // { fieldName: "message" }
 
+  // Submission closed after the deadline — show a notice instead of the form.
+  if (isAbstractClosed()) {
+    return (
+      <div className="rounded-[18px] border border-[#C9A227]/50 bg-[#F5F5F7] p-8 text-center shadow-sm sm:p-12">
+        <div className="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-full bg-[#6E1A2B]/10 text-2xl">❗️</div>
+        <h4 className="font-serif text-2xl font-bold text-[#6E1A2B]">{ABSTRACT_CLOSED_MSG}</h4>
+        <p className="mx-auto mt-3 max-w-md text-sm text-[#6E5C54]">The deadline for abstract submissions has passed. Thank you for your interest — for any queries, please contact the conference secretariat.</p>
+      </div>
+    );
+  }
+
   // Editing a field clears its error straight away.
   const set = (k) => (e) => {
     const { value } = e.target;
@@ -170,6 +182,7 @@ function SubmissionForm() {
 
   const onSubmit = async (e) => {
     e.preventDefault();
+    if (isAbstractClosed()) { setStatus("error"); setMessage(ABSTRACT_CLOSED_MSG); return; }
     const found = validate();
     if (Object.keys(found).length) {
       setErrors(found);

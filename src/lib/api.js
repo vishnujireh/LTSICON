@@ -192,3 +192,14 @@ export function markLiverTransplantFailed(registrationId, status = "failed") {
     body: { status },
   });
 }
+
+// ── Accommodation booking (standalone; no login) ──
+export function createAccommodation(payload) {
+  return request("/accommodation", { body: payload });
+}
+export function confirmAccommodation(bookingId, payload) {
+  return request(`/accommodation/${encodeURIComponent(bookingId)}`, { method: "PUT", body: payload || {} });
+}
+export function markAccommodationFailed(bookingId, status = "failed") {
+  return request(`/accommodation/${encodeURIComponent(bookingId)}/fail`, { method: "PUT", body: { status } });
+}

@@ -16,6 +16,8 @@ import {
   exportReviewsCsv,
   exportLiverTransplantCsv,
   downloadLiverTransplantInvoice,
+  exportAccommodationCsv,
+  downloadAccommodationInvoice,
 } from "../lib/adminApi.js";
 import PhoneField from "./PhoneField.jsx";
 import { MCI_STATES } from "../lib/mciStates.js";
@@ -212,7 +214,7 @@ export default function AdminDashboard() {
         {/* Tabs */}
         <div className="flex gap-2 border-b border-[#E7D9BB]">
           {/*  */}
-          {[["registrations", "Registrations"], ["abstracts", "Abstracts"], ["reviewers", "Reviewers"], ["liver", "Liver Transplant"], ].map(([k, label]) => (
+          {[["registrations", "Registrations"], ["abstracts", "Abstracts"], ["reviewers", "Reviewers"], ["liver", "Liver Transplant"], ["accommodation", "Accommodation"], ].map(([k, label]) => (
             <button
               key={k}
               onClick={() => setTab(k)}
@@ -231,6 +233,8 @@ export default function AdminDashboard() {
           <AbstractsTab summary={summary} dupTitles={dupes.abstracts.titles} />
         ) : tab === "liver" ? (
           <LiverTransplantTab />
+        ) : tab === "accommodation" ? (
+          <AccommodationTab />
         ) : (
           <ReviewersTab />
         )}
@@ -1617,7 +1621,7 @@ function LiverTransplantTab() {
         <Card label="Bookings" value={data.total} />
         <Card label="Paid (page)" value={paid} />
         <Card label="Pending (page)" value={pending} />
-        <Card label="Service Fee" value="₹5,000" />
+        <Card label="Service Fee" value="₹1,770" />
       </div>
 
       {toast ? (
@@ -1732,27 +1736,24 @@ function LiverTransplantDetail({ row: r, onBack }) {
                 <table className="w-full min-w-[720px] text-left text-sm">
                   <thead className="bg-[#F5F0E3] text-xs uppercase tracking-wide text-[#8A6A12]">
                     <tr>
-                      <th className="px-3 py-2 font-semibold">Date</th>
                       <th className="px-3 py-2 font-semibold">For</th>
-                      <th className="px-3 py-2 font-semibold">Amount Paid (Incl. GST)</th>
+                      <th className="px-3 py-2 font-semibold">Fee</th>
+                      <th className="px-3 py-2 font-semibold">GST ({Number(r.gst_rate) || 18}%)</th>
+                      <th className="px-3 py-2 font-semibold">Total</th>
                       <th className="px-3 py-2 font-semibold">Payment ID</th>
                       <th className="px-3 py-2 font-semibold">Invoice</th>
                     </tr>
                   </thead>
                   <tbody>
                     <tr className="border-t border-[#F0E7D3]">
-                      <td className="px-3 py-2 text-xs text-[#6E5C54]">{fmtDate(r.created_at)}</td>
                       <td className="px-3 py-2">Liver Transplant Pathology Certificate Course</td>
-                      <td className="px-3 py-2">{money(r.total_amount, "₹")}</td>
+                      <td className="px-3 py-2">{money(r.amount, "₹")}</td>
+                      <td className="px-3 py-2">{money(r.gst_amount, "₹")}</td>
+                      <td className="px-3 py-2 font-semibold text-[#6E1A2B]">{money(r.total_amount, "₹")}</td>
                       <td className="px-3 py-2 font-mono text-xs">{r.payment_transaction_id || "—"}</td>
                       <td className="px-3 py-2">
                         <button onClick={() => downloadLiverTransplantInvoice(r.id)} className="text-xs font-semibold text-[#6E1A2B] underline cursor-pointer">↓ Download</button>
                       </td>
-                    </tr>
-                    <tr className="border-t-2 border-[#C9A227]/50 bg-[#F5F0E3] font-semibold text-[#6E1A2B]">
-                      <td className="px-3 py-2" colSpan={2}>Total</td>
-                      <td className="px-3 py-2">{money(r.total_amount, "₹")}</td>
-                      <td className="px-3 py-2" colSpan={2} />
                     </tr>
                   </tbody>
                 </table>
@@ -1877,6 +1878,238 @@ function LiverTransplantEdit({ booking, onBack, onSaved }) {
           <button onClick={onBack} className="rounded-lg border border-[#E7D9BB] px-6 py-2.5 text-sm font-semibold text-[#6E5C54] hover:bg-[#F4ECD9] cursor-pointer">
             Cancel
           </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ── Accommodation tab (mirrors the Liver Transplant tab) ──
+function AccommodationTab() {
+  const [filters, setFilters] = useState({ q: "", status: "", from: "", to: "", page: 1, pageSize: 10 });
+  const [data, setData] = useState({ rows: [], total: 0 });
+  const [loading, setLoading] = useState(false);
+  const [detail, setDetail] = useState(null);
+  const [editing, setEditing] = useState(null);
+  const [resendId, setResendId] = useState(null);
+  const [toast, setToast] = useState(null);
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    const res = await adminApi.accommodation(filters);
+    setLoading(false);
+    if (res.ok) setData({ rows: res.rows, total: res.total });
+  }, [filters]);
+  useEffect(() => { load(); }, [load]);
+
+  const paid = data.rows.filter((r) => r.payment_status === "paid").length;
+  const pending = data.rows.filter((r) => r.payment_status === "pending").length;
+  const pages = Math.max(1, Math.ceil(data.total / filters.pageSize));
+
+  const openDetail = async (id) => { const res = await adminApi.accommodationOne(id); if (res.ok) setDetail(res.row); };
+  const openEdit = async (id) => { const res = await adminApi.accommodationOne(id); if (res.ok) setEditing(res.row); };
+  const resend = async (id) => {
+    setResendId(id);
+    const res = await adminApi.resendAccommodation(id);
+    setResendId(null);
+    setToast(res.ok ? { ok: true, text: `Confirmation email re-sent to ${res.to}.` } : { ok: false, text: (res.errors && res.errors[0]) || `Could not send (status: ${res.emailStatus || "failed"}).` });
+    setTimeout(() => setToast(null), 5000);
+  };
+
+  if (detail) return <AccommodationDetail row={detail} onBack={() => setDetail(null)} />;
+  if (editing) {
+    return <AccommodationEdit booking={editing} onBack={() => setEditing(null)} onSaved={() => { setEditing(null); setToast({ ok: true, text: "Booking updated." }); setTimeout(() => setToast(null), 4000); load(); }} />;
+  }
+
+  return (
+    <div className="mt-6">
+      <div className="mb-6 grid grid-cols-2 gap-4 lg:grid-cols-4">
+        <Card label="Bookings" value={data.total} />
+        <Card label="Paid (page)" value={paid} />
+        <Card label="Pending (page)" value={pending} />
+        <Card label="Occupancy rates" value="₹10k–18k" />
+      </div>
+
+      {toast ? (<div className={`mb-4 rounded-xl px-4 py-3 text-sm font-medium ${toast.ok ? "bg-green-50 text-green-800" : "bg-red-50 text-red-700"}`}>{toast.text}</div>) : null}
+
+      <Toolbar
+        filters={filters}
+        setFilters={setFilters}
+        statusOptions={[["", "All statuses"], ["paid", "Paid"], ["pending", "Pending"], ["failed", "Failed"], ["cancelled", "Cancelled"]]}
+        onExport={() => exportAccommodationCsv(filters)}
+        searchPlaceholder="Search booking id, name, email, phone, reg no…"
+      />
+
+      <div className="mt-4 overflow-x-auto rounded-2xl border border-[#E7D9BB] bg-white">
+        <table className="w-full min-w-[960px] text-left text-sm">
+          <thead className="bg-[#F5F0E3] text-xs uppercase tracking-wide text-[#8A6A12]">
+            <tr>
+              {["Sl.No", "Booking ID", "Name", "Email", "Conf. Reg No", "Occupancy", "Nights", "Amount", "Payment", "Date", "Action"].map((h) => (
+                <th key={h} className="px-4 py-3 font-semibold">{h}</th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {loading ? (
+              <tr><td colSpan={11} className="px-4 py-8 text-center text-[#6E5C54]">Loading…</td></tr>
+            ) : data.rows.length === 0 ? (
+              <tr><td colSpan={11} className="px-4 py-8 text-center text-[#6E5C54]">No bookings found.</td></tr>
+            ) : (
+              data.rows.map((r, i) => (
+                <tr key={r.id} className="border-t border-[#F0E7D3]">
+                  <td className="px-4 py-3 text-[#6E5C54]">{(filters.page - 1) * filters.pageSize + i + 1}</td>
+                  <td className="px-4 py-3 font-mono text-xs">{r.booking_id || `#${r.id}`}</td>
+                  <td className="px-4 py-3 font-medium text-[#33242A]">{r.full_name}</td>
+                  <td className="px-4 py-3">{r.email}</td>
+                  <td className="px-4 py-3 font-mono text-xs">{r.conference_reg_no || "—"}</td>
+                  <td className="px-4 py-3">{r.room_occupancy}</td>
+                  <td className="px-4 py-3">{r.nights}</td>
+                  <td className="px-4 py-3">{money(r.total_amount, "₹")}</td>
+                  <td className="px-4 py-3"><StatusPill status={r.payment_status} /></td>
+                  <td className="px-4 py-3 text-xs text-[#6E5C54]">{fmtDate(r.created_at)}</td>
+                  <td className="px-4 py-3">
+                    <div className="flex items-center gap-3 whitespace-nowrap">
+                      <button onClick={() => openDetail(r.id)} className="text-xs font-semibold text-[#6E1A2B] underline cursor-pointer">View</button>
+                      <button onClick={() => openEdit(r.id)} className="text-xs font-semibold text-[#6E1A2B] underline cursor-pointer">Edit</button>
+                      <button onClick={() => resend(r.id)} disabled={resendId === r.id} className="text-xs font-semibold text-[#6E1A2B] underline disabled:opacity-50 cursor-pointer">{resendId === r.id ? "Sending…" : "Resend"}</button>
+                    </div>
+                  </td>
+                </tr>
+              ))
+            )}
+          </tbody>
+        </table>
+      </div>
+
+      <Pager page={filters.page} pages={pages} total={data.total} onPage={(p) => setFilters((f) => ({ ...f, page: p }))} />
+    </div>
+  );
+}
+
+function AccommodationDetail({ row: r, onBack }) {
+  return (
+    <div className="mt-6">
+      <div className="mb-4 flex items-center justify-end gap-2">
+        {r.payment_status === "paid" && (
+          <button onClick={() => downloadAccommodationInvoice(r.id)} className="rounded-full border border-[#6E1A2B] px-5 py-2 text-sm font-semibold text-[#6E1A2B] hover:bg-[#6E1A2B] hover:text-[#FBF1DD] cursor-pointer">↓ Download Invoice</button>
+        )}
+        <button onClick={onBack} className="rounded-full bg-[#6E1A2B] px-5 py-2 text-sm font-semibold text-[#FBF1DD] hover:bg-[#4A1220] cursor-pointer">← Back</button>
+      </div>
+
+      <div className="rounded-2xl border border-[#E7D9BB] bg-white p-6 sm:p-8">
+        <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h3 className="font-serif text-2xl font-bold text-[#6E1A2B]">{r.full_name}</h3>
+            <p className="mt-1 font-mono text-sm text-[#6E5C54]">{r.booking_id}</p>
+          </div>
+          <StatusPill status={r.payment_status} />
+        </div>
+
+        <div className="grid grid-cols-1 gap-x-10 gap-y-6 sm:grid-cols-2">
+          <Field label="Email" value={r.email} />
+          <Field label="Phone" value={r.phone_number} />
+          <Field label="Conference Reg. No" value={r.conference_reg_no} />
+          <Field label="Room Occupancy" value={r.room_occupancy} />
+          <Field label="Check-in" value={fmtDate(r.check_in)} />
+          <Field label="Check-out" value={fmtDate(r.check_out)} />
+          <Field label="Nights" value={r.nights} />
+          <Field label="Hotel Preference" value={r.hotel_preference || "No preference"} />
+        </div>
+
+        <div className="mt-8">
+          <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-[#8A6A12]">Payment breakdown</p>
+          {r.payment_status !== "paid" ? (
+            <p className="rounded-xl border border-[#E7D9BB] bg-[#FBF7EC] px-4 py-3 text-sm text-[#6E5C54]">No payment breakdown — this booking is <b className="text-[#6E1A2B]">{r.payment_status}</b> (payment not completed).</p>
+          ) : (
+            <div className="overflow-x-auto">
+              <div className="overflow-hidden rounded-xl border border-[#E7D9BB]">
+                <table className="w-full min-w-[640px] text-left text-sm">
+                  <thead className="bg-[#F5F0E3] text-xs uppercase tracking-wide text-[#8A6A12]">
+                    <tr>
+                      <th className="px-3 py-2 font-semibold">For</th>
+                      <th className="px-3 py-2 font-semibold">Room charges</th>
+                      <th className="px-3 py-2 font-semibold">GST ({Number(r.gst_rate) || 18}%)</th>
+                      <th className="px-3 py-2 font-semibold">Total</th>
+                      <th className="px-3 py-2 font-semibold">Payment ID</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <tr className="border-t border-[#F0E7D3]">
+                      <td className="px-3 py-2">{r.room_occupancy} — {r.nights} night(s) @ {money(r.rate_per_night, "₹")}/night</td>
+                      <td className="px-3 py-2">{money(r.amount, "₹")}</td>
+                      <td className="px-3 py-2">{money(r.gst_amount, "₹")}</td>
+                      <td className="px-3 py-2 font-semibold text-[#6E1A2B]">{money(r.total_amount, "₹")}</td>
+                      <td className="px-3 py-2 font-mono text-xs">{r.payment_transaction_id || "—"}</td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+          <div className="mt-4 grid grid-cols-1 gap-x-10 gap-y-4 sm:grid-cols-2">
+            <Field label="Order / Transaction ID" value={r.payment_order_id} />
+            <Field label="Payment ID" value={r.payment_transaction_id} />
+            <Field label="Invoice No" value={r.invoice_number} />
+            <Field label="Payment Gateway" value={r.payment_gateway} />
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function AccommodationEdit({ booking, onBack, onSaved }) {
+  const [form, setForm] = useState({
+    fullName: booking.full_name || "",
+    phoneNumber: booking.phone_number || "",
+    email: booking.email || "",
+    conferenceRegNo: booking.conference_reg_no || "",
+    hotelPreference: booking.hotel_preference || "",
+  });
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState(null);
+  const set = (k) => (e) => setForm((f) => ({ ...f, [k]: e.target.value }));
+  const inputCls = "w-full rounded-lg border border-[#E7D9BB] bg-white px-3 py-2 text-sm focus:border-[#6E1A2B] focus:outline-none";
+  const labelCls = "mb-1 block text-xs font-semibold text-[#6E1A2B]";
+  const HOTELS = ["", "Grande Bay Resort", "Welcom ITC", "Four Points by Sheraton"];
+
+  const save = async () => {
+    setMsg(null);
+    if (!form.fullName.trim() || !form.email.trim()) { setMsg({ ok: false, text: "Name and email are required." }); return; }
+    setBusy(true);
+    const res = await adminApi.updateAccommodation(booking.id, form);
+    setBusy(false);
+    if (res.ok) onSaved();
+    else setMsg({ ok: false, text: (res.errors && res.errors[0]) || "Update failed." });
+  };
+
+  return (
+    <div className="mt-6">
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-3">
+          <span className="rounded-lg bg-[#6E1A2B] px-3 py-1 font-mono text-sm font-semibold text-[#FBF1DD]">{booking.booking_id || `#${booking.id}`}</span>
+          <h2 className="font-serif text-xl font-bold text-[#6E1A2B] sm:text-2xl">Edit booking</h2>
+        </div>
+        <button onClick={onBack} className="ml-auto inline-flex items-center gap-1 rounded-full border border-[#E7D9BB] bg-white px-4 py-2 text-sm font-semibold text-[#6E1A2B] hover:bg-[#F4ECD9] cursor-pointer">← Back</button>
+      </div>
+
+      <div className="rounded-2xl border border-[#E7D9BB] bg-white p-5 shadow-[0_10px_30px_-22px_rgba(110,26,43,0.4)] sm:p-7">
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+          <div><label className={labelCls}>Full Name</label><input value={form.fullName} onChange={set("fullName")} className={inputCls} /></div>
+          <div><label className={labelCls}>Email</label><input type="email" value={form.email} onChange={set("email")} className={inputCls} /></div>
+          <div className="phoneum"><label className={labelCls}>Phone</label><PhoneField value={form.phoneNumber} onChange={(v) => setForm((f) => ({ ...f, phoneNumber: v }))} className={inputCls} /></div>
+          <div><label className={labelCls}>Conference Reg. No</label><input value={form.conferenceRegNo} onChange={set("conferenceRegNo")} className={inputCls} /></div>
+          <div><label className={labelCls}>Hotel Preference</label>
+            <select value={form.hotelPreference} onChange={set("hotelPreference")} className={inputCls}>
+              {HOTELS.map((h) => <option key={h} value={h}>{h || "No preference"}</option>)}
+            </select>
+          </div>
+        </div>
+        <p className="mt-4 text-xs text-[#6E5C54]">Dates, occupancy, amount and Razorpay details are not editable here.</p>
+        {msg ? <p className={`mt-3 text-sm font-medium ${msg.ok ? "text-green-700" : "text-red-700"}`}>{msg.text}</p> : null}
+        <div className="mt-5 flex gap-3">
+          <button onClick={save} disabled={busy} className="rounded-lg bg-[#6E1A2B] px-6 py-2.5 text-sm font-semibold text-[#FBF1DD] hover:bg-[#4A1220] disabled:opacity-60 cursor-pointer">{busy ? "Saving…" : "Update"}</button>
+          <button onClick={onBack} className="rounded-lg border border-[#E7D9BB] px-6 py-2.5 text-sm font-semibold text-[#6E5C54] hover:bg-[#F4ECD9] cursor-pointer">Cancel</button>
         </div>
       </div>
     </div>

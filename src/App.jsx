@@ -20,6 +20,8 @@ import Abstracts from './components/Abstracts.jsx';
 import Registration from './components/Registration.jsx';
 import Venue from './components/Venue.jsx';
 import LiverTransplantPathology from './components/LiverTransplantPathology.jsx';
+import Submissions from './components/Submissions.jsx';
+import Accommodation from './components/Accommodation.jsx';
 import Contact from './components/Contact.jsx';
 import CtaTile from './components/CtaTile.jsx';
 import Footer from './components/Footer.jsx';
@@ -82,7 +84,9 @@ export default function App() {
       <Abstracts />
       <Registration />
       <Venue />
+      <Accommodation />
       <LiverTransplantPathology />
+      <Submissions />
       <Contact />
       <CtaTile />
       <Footer />

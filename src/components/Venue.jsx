@@ -58,14 +58,14 @@ const gettingHere = [
 ];
 
 const ecr = [
-  { title: "Shore Temple & Monuments", img: shoretemplae, pill: "At Mamallapuram", desc: "7th-century Shore Temple, Pancha Rathas, Arjuna’s Penance and Krishna’s Butterball — a UNESCO World Heritage ensemble.", className: "col-span-2 row-span-2", featured: true },
+  { title: "Shore Temple & Monuments", img: shoretemplae, pill: "At Mamallapuram", desc: "7th-century Shore Temple, Pancha Rathas, Arjuna’s Penance and Krishna’s Butterball — a UNESCO World Heritage ensemble.", className: "sm:col-span-2 sm:row-span-2", featured: true },
   { title: "Muttukadu Backwaters", img: muttukadu, pill: "~36 km", desc: "Lagoon and TTDC boathouse; the hub for boating and water sports." },
   { title: "DakshinaChitra Museum", img:museum , pill: "~25 km", desc: "Living-history museum of South Indian art, craft and heritage homes." },
   { title: "Madras Crocodile Bank", img: madrascoc, pill: "~40 km", desc: "One of the world’s largest reptile parks." },
   { title: "Covelong (Kovalam) Beach", img:covlong, pill: "~30 km", desc: "Fishing-village beach and South India’s surfing capital." },
   { title: "Cholamandal Artists’ Village", img: cholamandal, pill: "~30 km", desc: "India’s largest artists’ commune." },
   { title: "Tiger Cave", img: tigerc, pill: "~38 km", desc: "Rock-cut shrine framed by carved tiger heads." },
-  { title: "Alamparai Fort", img: amprl, pill: "~70 km", desc: "17th-century fort ruins where a tidal creek meets the sea.", className: "col-span-2" },
+  { title: "Alamparai Fort", img: amprl, pill: "~70 km", desc: "17th-century fort ruins where a tidal creek meets the sea.", className: "sm:col-span-2" },
 ];
 
 const watersports = [
@@ -109,11 +109,11 @@ export default function Venue() {
           </div>
         </div>
 
-        <div className="mt-14" id="accommodation">
+        {/* <div className="mt-14" >
           <h3 className="mb-4 font-serif text-2xl font-semibold text-[#6E1A2B]">Accommodation</h3>
           <p className="text-[#6E5C54]">Curated partner hotels across luxury, premium and comfort tiers near the venue.</p>
-          {/* <p className="mt-3 text-sm italic text-[#6E5C54]">To be replaced with confirmed hotels, distances and negotiated rates.</p> */}
-        </div>
+           <p className="mt-3 text-sm italic text-[#6E5C54]">To be replaced with confirmed hotels, distances and negotiated rates.</p>
+        </div> */}
 
         <div className="mt-14" id="travel">
           <h3 className="mb-5 font-serif text-2xl font-semibold text-[#6E1A2B]">Getting Here</h3>
@@ -125,7 +125,7 @@ export default function Venue() {
         <div className="mt-14">
           <h3 className="mb-2 font-serif text-2xl font-semibold text-[#6E1A2B]">Explore the East Coast Road</h3>
           <p className="mb-5 text-sm italic text-[#6E5C54]">Distances are approximate.</p>
-          <div className="grid auto-rows-55 grid-flow-dense grid-cols-2 gap-4.5 sm:auto-rows-47.5 lg:grid-cols-4">
+          <div className="grid auto-rows-55 grid-flow-dense grid-cols-1 gap-4.5 sm:auto-rows-47.5 lg:grid-cols-4">
             {ecr.map((c) => <OverlayCard key={c.title} {...c} pillPos="tr" fill />)}
           </div>
         </div>
